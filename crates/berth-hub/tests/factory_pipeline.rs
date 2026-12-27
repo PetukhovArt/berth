@@ -890,3 +890,750 @@ async fn the_first_option_of_a_plan_card_approves_it() {
     let (examine, _, _) = f.role("jig:examiner").await;
     assert!(!examine.id.is_empty());
 }
+
+#[tokio::test]
+async fn factory_counts_subagents_with_and_without_reports() {
+    use berth_hub::{RolePhase, RoleSignal};
+    let dir = tempfile::tempdir().unwrap();
+    let source = blueprint::read(
+        include_str!("../../berth-core/tests/fixtures/jig-factory.blueprint.json"),
+        None,
+    )
+    .unwrap();
+    let rules = source
+        .compile(&blueprint::Runner::new("berth"))
+        .unwrap()
+        .iter()
+        .map(|r| json!(r))
+        .collect();
+    let mut f = Factory::with_rules(dir.path(), rules).await;
+    let report = report(json!({"exit":"implement"}));
+    for (number, outcome) in [(4, Some(report)), (5, None)] {
+        let key = format!("org/berth#{number}");
+        let payload = json!({"workspace":"default","issue":{"key":key}});
+        let count = f
+            .ann
+            .rule_inbound(&event("tracker.issue_taken", number, payload))
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+        let work = f.next().await;
+        assert!(
+            matches!(&work.work, MachineWork::StartAgent{role:None,prompt,..} if prompt.contains("single-session coordinator"))
+        );
+        f.ann
+            .machine_work_done(&WorkDone {
+                id: work.id.clone(),
+                agent: Some(format!("synthetic-{number}")),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        for phase in [RolePhase::Started, RolePhase::Ended] {
+            let report = if phase == RolePhase::Ended {
+                outcome.clone()
+            } else {
+                None
+            };
+            let signal = RoleSignal {
+                work: work.id.clone(),
+                role: "jig:triage".into(),
+                phase,
+                report,
+            };
+            let reply = f.ann.role_signal(&signal).await.unwrap();
+            assert_eq!(reply["followed"], true);
+            if phase == RolePhase::Ended {
+                assert!(f.ann.role_signal(&signal).await.unwrap()["moved"].is_null());
+            }
+        }
+        let item = f.ann.work_item(&key).await.unwrap();
+        assert_eq!(
+            item.item.state,
+            if number == 4 { "implement" } else { "triage" }
+        );
+    }
+    let before = f.ann.factory().await.unwrap();
+    assert_eq!(before.roles.iter().map(|r| r.runs).sum::<usize>(), 2);
+    assert_eq!(before.roles[0].median_tokens, None);
+    f.restart().await;
+    assert_eq!(f.ann.factory().await.unwrap().roles, before.roles);
+    let db = rusqlite::Connection::open_with_flags(
+        dir.path().join("hub.factory.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let counts: (i64, i64, i64) = db
+        .query_row(
+            "SELECT COUNT(*),COUNT(r.status),COUNT(tokens) FROM role_runs r
+             JOIN rule_runs u ON u.id = r.run AND u.work_item = r.key
+             WHERE r.role='jig:triage' AND stage_state='triage' AND stage IS NULL
+               AND parent_agent = 'synthetic-' || substr(r.key,-1) AND agent IS NULL
+               AND machine_id=?1 AND machine='ann-box' AND duration_ms IS NULL AND attempt=1
+               AND outcome = CASE WHEN r.key = ?2 THEN 'reported' ELSE 'missing' END",
+            [MACHINE, KEY],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(counts, (2, 1, 0));
+}
+
+async fn single_session(dir: &Path, on_close: &str) -> (Factory, String) {
+    let mut source =
+        blueprint::read(include_str!("fixtures/first-path.blueprint.json"), None).unwrap();
+    source
+        .blueprint
+        .events
+        .push(serde_json::from_value(json!({"on":"ticket.closed","to":on_close})).unwrap());
+    let mut runner = blueprint::Runner::new("berth");
+    runner.session = Some(blueprint::SessionMode::Single);
+    let rules = source
+        .compile(&runner)
+        .unwrap()
+        .iter()
+        .map(|r| json!(r))
+        .collect();
+    let mut f = Factory::with_rules(dir, rules).await;
+    let payload = json!({"workspace":"default","issue":{"key":KEY}});
+    f.ann
+        .rule_inbound(&event("tracker.issue_taken", 1, payload))
+        .await
+        .unwrap();
+    let work = f.next().await.id;
+    (f, work)
+}
+
+fn triage(work: &str, phase: berth_hub::RolePhase, report: Option<Value>) -> berth_hub::RoleSignal {
+    berth_hub::RoleSignal {
+        work: work.to_owned(),
+        role: "jig:triage".into(),
+        phase,
+        report,
+    }
+}
+
+fn triage_attempts(dir: &Path) -> Vec<(i64, String, String)> {
+    let copy = rusqlite::Connection::open_with_flags(
+        dir.join("hub.factory.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let mut rows = copy
+        .prepare(
+            "SELECT attempt, subagent, COALESCE(status,outcome) FROM role_runs
+         WHERE stage_state='triage' ORDER BY attempt",
+        )
+        .unwrap();
+    rows.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn factory_mixed_child_ids_keep_retries_separate() {
+    use berth_hub::RolePhase::*;
+    for id_on_start in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut f, work) = single_session(dir.path(), "closed").await;
+        let start = triage(&work, Started, None);
+        let a = "a".repeat(32);
+        let b = "b".repeat(32);
+        for (child, report) in [
+            (&a, json!({"status":"issues"})),
+            (&b, json!({"status":"done","exit":"spec"})),
+        ] {
+            f.ann
+                .subagent_signal(&start, id_on_start.then_some(child.as_str()))
+                .await
+                .unwrap();
+            let end = triage(&work, Ended, Some(report));
+            f.ann
+                .subagent_signal(&end, (!id_on_start).then_some(child.as_str()))
+                .await
+                .unwrap();
+        }
+        assert_eq!(f.ann.work_item(KEY).await.unwrap().item.state, "spec");
+        let replay = triage(&work, Ended, Some(json!({"status":"issues"})));
+        f.ann.subagent_signal(&replay, Some(&a)).await.unwrap();
+        f.restart().await;
+        assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 2);
+        assert_eq!(
+            triage_attempts(dir.path()),
+            [(1, a, "issues".into()), (2, b, "done".into())]
+        );
+    }
+}
+
+#[tokio::test]
+async fn factory_anonymous_replay_of_a_retry_preserves_the_previous_outcome() {
+    use berth_hub::RolePhase::*;
+    let a = "a".repeat(32);
+    let b = "b".repeat(32);
+    for (first, retry, outcome, status, state) in [
+        (None, None, "missing", "done", "spec"),
+        (
+            Some(a.as_str()),
+            Some(b.as_str()),
+            "invalid",
+            "issues",
+            "triage",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut f, work) = single_session(dir.path(), "closed").await;
+        let start = triage(&work, Started, None);
+        let invalid = first.map(|_| json!({"status":"invalid"}));
+        let incomplete = triage(&work, Ended, invalid);
+        let exit = (status == "done").then_some("spec");
+        let report = triage(&work, Ended, Some(json!({"status":status,"exit":exit})));
+        for (signal, child) in [
+            (&start, first),
+            (&incomplete, first),
+            (&start, retry),
+            (&report, retry),
+        ] {
+            f.ann.subagent_signal(signal, child).await.unwrap();
+        }
+        let before = f.ann.work_item(KEY).await.unwrap();
+        assert_eq!(before.item.state, state);
+        f.ann.role_signal(&report).await.unwrap();
+        f.restart().await;
+        let copy = rusqlite::Connection::open_with_flags(
+            dir.path().join("hub.factory.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let count: i64 = copy
+            .query_row(
+                "SELECT COUNT(*) FROM role_runs WHERE work=?1 AND stage_state='triage' AND
+                 ((attempt=1 AND subagent IS ?2 AND outcome=?3 AND status IS NULL)
+                  OR (attempt=2 AND subagent IS ?4 AND status=?5))",
+                rusqlite::params![work, first, outcome, retry, status],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 2, "{outcome} then {status}");
+        assert_eq!(
+            f.ann.work_item(KEY).await.unwrap().log.len(),
+            before.log.len()
+        );
+    }
+}
+
+#[tokio::test]
+async fn factory_mixed_child_ids_correct_one_attempt_across_restart() {
+    use berth_hub::RolePhase::*;
+    let child = "c".repeat(32);
+    let id = Some(child.as_str());
+    for (started, stopped, corrected) in [
+        (id, None, None),
+        (None, id, None),
+        (None, None, id),
+        (id, id, None),
+        (id, None, id),
+        (None, id, id),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut f, work) = single_session(dir.path(), "closed").await;
+        let invalid = stopped.map(|_| json!({"status":"invalid"}));
+        f.ann
+            .subagent_signal(&triage(&work, Started, None), started)
+            .await
+            .unwrap();
+        f.ann
+            .subagent_signal(&triage(&work, Ended, invalid), stopped)
+            .await
+            .unwrap();
+        f.restart().await;
+        let valid = triage(&work, Ended, Some(json!({"status":"done","exit":"spec"})));
+        let reply = f.ann.subagent_signal(&valid, corrected).await.unwrap();
+        assert_eq!(reply["moved"], "spec");
+        assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 1);
+        f.ann.subagent_signal(&valid, id).await.unwrap();
+        assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 1);
+        f.restart().await;
+        assert_eq!(
+            triage_attempts(dir.path()),
+            [(1, child.clone(), "done".into())]
+        );
+    }
+}
+
+#[tokio::test]
+async fn factory_mixed_child_ids_count_a_repeated_missing_stop_once() {
+    use berth_hub::RolePhase::*;
+    let dir = tempfile::tempdir().unwrap();
+    let (f, work) = single_session(dir.path(), "closed").await;
+    let id = "c".repeat(32);
+    let missing = triage(&work, Ended, None);
+    f.ann
+        .role_signal(&triage(&work, Started, None))
+        .await
+        .unwrap();
+    f.ann.role_signal(&missing).await.unwrap();
+    f.ann.subagent_signal(&missing, Some(&id)).await.unwrap();
+    assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 1);
+    let valid = triage(&work, Ended, Some(json!({"status":"done","exit":"spec"})));
+    f.ann.subagent_signal(&valid, Some(&id)).await.unwrap();
+    assert_eq!(f.ann.work_item(KEY).await.unwrap().item.state, "spec");
+    assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 1);
+}
+
+#[tokio::test]
+async fn factory_lineage_does_not_assign_identified_stops_to_concurrent_anonymous_starts() {
+    use berth_hub::RolePhase::*;
+    let dir = tempfile::tempdir().unwrap();
+    let (f, work) = single_session(dir.path(), "closed").await;
+    for _ in 0..2 {
+        f.ann
+            .role_signal(&triage(&work, Started, None))
+            .await
+            .unwrap();
+    }
+    let end = triage(&work, Ended, Some(json!({"status":"done","exit":"spec"})));
+    for id in ["a".repeat(32), "b".repeat(32)] {
+        f.ann.subagent_signal(&end, Some(&id)).await.unwrap();
+    }
+    let item = f.ann.work_item(KEY).await.unwrap();
+    assert_eq!(item.item.state, "triage");
+    let mut ends = item.log.iter().filter(|e| e.kind == "role_ended");
+    for id in ["a".repeat(32), "b".repeat(32)] {
+        let detail = &ends.next().unwrap().detail;
+        assert_eq!(detail["subagent"], id);
+        assert!(detail["started"].is_null());
+        assert!(detail["stage_state"].is_null());
+        assert_eq!(detail["ambiguous"], true);
+    }
+    assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 2);
+}
+
+#[tokio::test]
+async fn factory_lineage_preserves_a_missing_stop_across_an_anonymous_retry() {
+    use berth_hub::RolePhase::*;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut f, work) = single_session(dir.path(), "closed").await;
+    let a = "a".repeat(32);
+    let b = "b".repeat(32);
+    let done = triage(&work, Ended, Some(json!({"status":"done","exit":"spec"})));
+    for phase in [Started, Ended, Started] {
+        f.ann
+            .role_signal(&triage(&work, phase, None))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        f.ann.subagent_signal(&done, Some(&b)).await.unwrap()["moved"],
+        "spec"
+    );
+    f.ann
+        .subagent_signal(&triage(&work, Started, None), Some(&"c".repeat(32)))
+        .await
+        .unwrap();
+    f.ann.subagent_signal(&done, Some(&a)).await.unwrap();
+    let item = f.ann.work_item(KEY).await.unwrap();
+    assert_eq!(item.item.state, "triage");
+    let ends: Vec<_> = item.log.iter().filter(|e| e.kind == "role_ended").collect();
+    assert_eq!(ends[2].detail["replaces"], ends[0].n);
+    assert_eq!(ends[2].detail["left_stage"], true);
+    f.restart().await;
+    assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 2);
+    assert_eq!(
+        triage_attempts(dir.path()),
+        [(1, a, "done".into()), (2, b, "done".into())]
+    );
+}
+
+#[tokio::test]
+async fn factory_lineage_remembers_a_replayed_missing_stops_id_across_roles() {
+    use berth_hub::RolePhase::*;
+    for replay_first in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut f, work) = single_session(dir.path(), "closed").await;
+        let a = "a".repeat(32);
+        let b = "b".repeat(32);
+        let start = triage(&work, Started, None);
+        let missing = triage(&work, Ended, None);
+        f.ann.role_signal(&start).await.unwrap();
+        f.ann.role_signal(&missing).await.unwrap();
+        if replay_first {
+            f.ann.subagent_signal(&missing, Some(&a)).await.unwrap();
+        }
+        let mut planner = start.clone();
+        planner.role = "jig:planner".into();
+        f.ann.role_signal(&planner).await.unwrap();
+        f.ann.subagent_signal(&missing, Some(&a)).await.unwrap();
+        assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 1);
+        f.restart().await;
+        assert_eq!(
+            triage_attempts(dir.path()),
+            [(1, a.clone(), "missing".into())]
+        );
+        f.ann.role_signal(&start).await.unwrap();
+        let done = triage(&work, Ended, Some(json!({"status":"done","exit":"spec"})));
+        f.ann.subagent_signal(&done, Some(&a)).await.unwrap();
+        assert_eq!(f.ann.work_item(KEY).await.unwrap().item.state, "triage");
+        let issues = triage(&work, Ended, Some(json!({"status":"issues"})));
+        f.ann.subagent_signal(&issues, Some(&b)).await.unwrap();
+        f.restart().await;
+        assert_eq!(
+            triage_attempts(dir.path()),
+            [(1, a, "done".into()), (2, b, "issues".into())]
+        );
+    }
+}
+
+#[tokio::test]
+async fn factory_anonymous_retry_after_a_lost_stop_still_advances() {
+    use berth_hub::RolePhase::*;
+    let dir = tempfile::tempdir().unwrap();
+    let (f, work) = single_session(dir.path(), "closed").await;
+    for _ in 0..2 {
+        f.ann
+            .role_signal(&triage(&work, Started, None))
+            .await
+            .unwrap();
+    }
+    let valid = triage(&work, Ended, Some(json!({"status":"done","exit":"spec"})));
+    f.ann.role_signal(&valid).await.unwrap();
+    assert_eq!(f.ann.work_item(KEY).await.unwrap().item.state, "spec");
+    assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 1);
+}
+
+#[tokio::test]
+async fn factory_mixed_child_ids_cannot_reopen_a_stage() {
+    use berth_hub::{RolePhase, RoleSignal};
+    let child = "c".repeat(32);
+    let id = Some(child.as_str());
+    for (started, ended) in [(None, id), (id, None)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (f, work) = single_session(dir.path(), "plan").await;
+        f.ann
+            .machine_work_done(&WorkDone {
+                id: work.clone(),
+                agent: Some("parent".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let mut signal = RoleSignal {
+            work,
+            role: "jig:triage".into(),
+            phase: RolePhase::Started,
+            report: None,
+        };
+        f.ann.subagent_signal(&signal, started).await.unwrap();
+        let payload = json!({"workspace":"default","issue":{"key":KEY}});
+        f.ann
+            .rule_inbound(&event("tracker.issue_closed", 2, payload))
+            .await
+            .unwrap();
+        signal.phase = RolePhase::Ended;
+        signal.report = Some(json!({"status":"done","exit":"spec"}));
+        f.ann.subagent_signal(&signal, ended).await.unwrap();
+        let item = f.ann.work_item(KEY).await.unwrap();
+        assert_eq!(item.item.state, "plan");
+        let end = &item
+            .log
+            .iter()
+            .find(|e| e.kind == "role_ended")
+            .unwrap()
+            .detail;
+        assert_eq!(end["stage_state"], "triage");
+        assert_eq!(end["subagent"], json!(ended));
+        assert_eq!(end["left_stage"], true);
+    }
+}
+
+#[tokio::test]
+async fn factory_mixed_child_ids_allow_current_and_end_only_reports() {
+    use berth_hub::{RolePhase, RoleSignal};
+    let child = "c".repeat(32);
+    let id = Some(child.as_str());
+    for (started, ended) in [(Some(None), id), (Some(id), None), (None, id)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (f, work) = single_session(dir.path(), "closed").await;
+        let mut signal = RoleSignal {
+            work,
+            role: "jig:triage".into(),
+            phase: RolePhase::Started,
+            report: None,
+        };
+        if let Some(started) = started {
+            f.ann.subagent_signal(&signal, started).await.unwrap();
+        }
+        signal.phase = RolePhase::Ended;
+        signal.report = Some(json!({"status":"done","exit":"spec"}));
+        f.ann.subagent_signal(&signal, ended).await.unwrap();
+        assert_eq!(f.ann.work_item(KEY).await.unwrap().item.state, "spec");
+        assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 1);
+    }
+}
+
+#[tokio::test]
+async fn factory_mixed_child_ids_do_not_guess_between_concurrent_starts() {
+    use berth_hub::{RolePhase, RoleSignal};
+    let dir = tempfile::tempdir().unwrap();
+    let (f, work) = single_session(dir.path(), "closed").await;
+    let mut signal = RoleSignal {
+        work,
+        role: "jig:triage".into(),
+        phase: RolePhase::Started,
+        report: None,
+    };
+    let a = "a".repeat(32);
+    let b = "b".repeat(32);
+    for child in [&a, &b] {
+        f.ann.subagent_signal(&signal, Some(child)).await.unwrap();
+    }
+    signal.phase = RolePhase::Ended;
+    signal.report = Some(json!({"status":"done","exit":"spec"}));
+    f.ann.role_signal(&signal).await.unwrap();
+    let item = f.ann.work_item(KEY).await.unwrap();
+    assert_eq!(item.item.state, "triage");
+    let end = &item
+        .log
+        .iter()
+        .find(|e| e.kind == "role_ended")
+        .unwrap()
+        .detail;
+    assert!(end["subagent"].is_null());
+    assert!(end["stage_state"].is_null());
+    let reply = f.ann.subagent_signal(&signal, Some(&a)).await.unwrap();
+    assert_eq!(reply["moved"], "spec");
+}
+
+#[tokio::test]
+async fn factory_upgrades_a_missing_report_across_another_childs_attempt() {
+    use berth_hub::{RolePhase, RoleSignal};
+    let dir = tempfile::tempdir().unwrap();
+    let (mut f, work) = single_session(dir.path(), "closed").await;
+    let a = "a".repeat(32);
+    let b = "b".repeat(32);
+    for (child, phase, report, moved) in [
+        (&a, RolePhase::Started, None, None),
+        (&a, RolePhase::Ended, None, None),
+        (&b, RolePhase::Started, None, None),
+        (
+            &b,
+            RolePhase::Ended,
+            Some(json!({"status":"blocked"})),
+            None,
+        ),
+        (
+            &a,
+            RolePhase::Ended,
+            Some(json!({"status":"done","exit":"spec"})),
+            Some("spec"),
+        ),
+    ] {
+        let signal = RoleSignal {
+            work: work.clone(),
+            role: "jig:triage".into(),
+            phase,
+            report,
+        };
+        let reply = f.ann.subagent_signal(&signal, Some(child)).await.unwrap();
+        assert_eq!(reply["moved"].as_str(), moved);
+    }
+    f.restart().await;
+    assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 2);
+    let copy = rusqlite::Connection::open_with_flags(
+        dir.path().join("hub.factory.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let count: i64 = copy
+        .query_row(
+            "SELECT COUNT(*) FROM role_runs WHERE work=?1 AND stage_state='triage' AND
+         ((attempt=1 AND subagent=?2 AND status='done')
+          OR (attempt=2 AND subagent=?3 AND status='blocked'))",
+            [&work, &a, &b],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 2);
+}
+
+#[tokio::test]
+async fn factory_requires_a_recognized_status_even_on_unconditional_exits() {
+    use berth_hub::{RolePhase, RoleSignal};
+    let dir = tempfile::tempdir().unwrap();
+    let (f, work) = single_session(dir.path(), "closed").await;
+    for (phase, report, moved) in [
+        (RolePhase::Started, None, Some("spec")),
+        (RolePhase::Ended, Some(json!({"status":"private"})), None),
+        (
+            RolePhase::Ended,
+            Some(json!({"status":"done"})),
+            Some("plan"),
+        ),
+    ] {
+        let signal = RoleSignal {
+            work: work.clone(),
+            role: "jig:planner".into(),
+            phase,
+            report,
+        };
+        assert_eq!(
+            f.ann.role_signal(&signal).await.unwrap()["moved"].as_str(),
+            moved
+        );
+    }
+    assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 1);
+}
+
+#[tokio::test]
+async fn factory_keeps_the_stage_of_a_corrected_attempt_without_reopening_it() {
+    use berth_hub::{RolePhase, RoleSignal};
+    for (next, reenter, omit_id) in [
+        ("plan", false, false),
+        ("closed", false, false),
+        ("plan", true, false),
+        ("plan", true, true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (f, work) = single_session(dir.path(), next).await;
+        let child = "c".repeat(32);
+        f.ann
+            .machine_work_done(&WorkDone {
+                id: work.clone(),
+                agent: Some("parent".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let signal = |phase, report| RoleSignal {
+            work: work.clone(),
+            role: "jig:triage".into(),
+            phase,
+            report,
+        };
+        for phase in [RolePhase::Started, RolePhase::Ended] {
+            let id = (phase == RolePhase::Started || !omit_id).then_some(child.as_str());
+            f.ann
+                .subagent_signal(&signal(phase, None), id)
+                .await
+                .unwrap();
+        }
+        let payload = json!({"workspace":"default","issue":{"key":KEY}});
+        f.ann
+            .rule_inbound(&event("tracker.issue_closed", 2, payload))
+            .await
+            .unwrap();
+        if reenter {
+            let retry = signal(RolePhase::Started, None);
+            f.ann
+                .subagent_signal(&retry, Some(&"d".repeat(32)))
+                .await
+                .unwrap();
+        }
+        let done = signal(
+            RolePhase::Ended,
+            Some(json!({"status":"done","exit":"spec"})),
+        );
+        assert_eq!(
+            f.ann.subagent_signal(&done, Some(&child)).await.unwrap()["followed"],
+            true
+        );
+        let item = f.ann.work_item(KEY).await.unwrap();
+        assert_eq!(item.item.state, if reenter { "triage" } else { next });
+        let correction = &item
+            .log
+            .iter()
+            .rev()
+            .find(|e| e.kind == "role_ended")
+            .unwrap()
+            .detail;
+        assert_eq!(correction["status"], "done");
+        assert_eq!(correction["stage_state"], "triage");
+        assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 1);
+    }
+}
+
+#[tokio::test]
+async fn factory_deduplicates_an_owned_child_across_retries_and_restart() {
+    use berth_hub::{RolePhase, RoleSignal};
+    let dir = tempfile::tempdir().unwrap();
+    let (mut f, work) = single_session(dir.path(), "closed").await;
+    let signal = |phase, report| RoleSignal {
+        work: work.clone(),
+        role: "jig:triage".to_owned(),
+        phase,
+        report,
+    };
+    let start = signal(RolePhase::Started, None);
+    let invalid = signal(
+        RolePhase::Ended,
+        Some(json!({"status":"private","summary":"private"})),
+    );
+    let valid = signal(RolePhase::Ended, Some(report(json!({"exit":"spec"}))));
+    let url = format!("http://{}", f.hub.addr);
+    let (id, token) = HubClient::pair(&url, "guest").await.unwrap();
+    HubClient::new(&url, "admin-secret")
+        .unwrap()
+        .admin_change(&AdminChange::SetRole {
+            member: id,
+            role: "guest".into(),
+        })
+        .await
+        .unwrap();
+    let guest = HubClient::new(&url, &token).unwrap();
+    assert!(guest.factory().await.is_err());
+    assert_eq!(guest.role_signal(&valid).await.unwrap()["followed"], false);
+    let unknown = RoleSignal {
+        role: "unknown".into(),
+        ..valid.clone()
+    };
+    assert_eq!(
+        f.ann.role_signal(&unknown).await.unwrap()["followed"],
+        false
+    );
+    assert!(f.ann.factory().await.unwrap().roles.is_empty());
+    let first = "a".repeat(32);
+    let second = "b".repeat(32);
+    for event in [&start, &invalid] {
+        f.ann.subagent_signal(event, Some(&first)).await.unwrap();
+    }
+    let missing = signal(RolePhase::Ended, None);
+    for event in [&start, &missing, &valid] {
+        f.ann.subagent_signal(event, Some(&second)).await.unwrap();
+    }
+    f.ann
+        .machine_work_done(&WorkDone {
+            id: work.clone(),
+            agent: Some("parent".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    f.restart().await;
+    for (event, child) in [
+        (&start, &first),
+        (&invalid, &first),
+        (&valid, &second),
+        (&missing, &second),
+    ] {
+        f.ann.subagent_signal(event, Some(child)).await.unwrap();
+    }
+    let item = f.ann.work_item(KEY).await.unwrap();
+    assert_eq!(item.item.state, "spec");
+    assert!(!json!(item.log).to_string().contains("private"));
+    let view = f.ann.factory().await.unwrap();
+    assert_eq!(view.roles[0].runs, 2);
+    let db = rusqlite::Connection::open_with_flags(
+        dir.path().join("hub.factory.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let count: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM role_runs WHERE parent_agent='parent' AND work=?1 AND
+         ((attempt=1 AND subagent=?2 AND outcome='invalid' AND status IS NULL)
+          OR (attempt=2 AND subagent=?3 AND outcome='reported' AND status='done'))",
+            [&work, &first, &second],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 2);
+}

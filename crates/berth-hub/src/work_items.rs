@@ -16,7 +16,13 @@ const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS work_items (key TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS work_item_log (
       key TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL,
-      from_state TEXT, to_state TEXT, run TEXT, detail TEXT, PRIMARY KEY (key, n));";
+      from_state TEXT, to_state TEXT, run TEXT, detail TEXT, PRIMARY KEY (key, n));
+    CREATE INDEX IF NOT EXISTS work_item_role_attempt ON work_item_log (
+      key, run, json_extract(detail,'$.work'), json_extract(detail,'$.role'),
+      COALESCE(json_extract(detail,'$.subagent'),json_extract(detail,'$.linked_subagent')), n)
+      WHERE kind IN ('role_started','role_ended');
+    CREATE INDEX IF NOT EXISTS work_item_state ON work_item_log (key, n)
+      WHERE kind IN ('created','moved');";
 
 const CREATED: &str = "created";
 pub(crate) const MOVED: &str = "moved";
@@ -26,6 +32,7 @@ const RUN_REFUSED: &str = "run_refused";
 const RUN_STOPPED: &str = "run_stopped";
 const RUN_FAILED: &str = "run_failed";
 const REPORTED: &str = "reported";
+pub(crate) const ROLE_FAILED: &str = "role_failed";
 const DECISION: &str = "decision";
 const PARENT: &str = "parent";
 const CHILDREN: &str = "children";
@@ -131,25 +138,15 @@ fn append(db: &Connection, key: &str, entry: Entry) -> Result<()> {
     Ok(())
 }
 
-fn fold<'a>(log: impl IntoIterator<Item = (&'a str, Option<&'a str>)>) -> Option<String> {
-    log.into_iter()
-        .fold(None, |state, (kind, to)| match (kind, to) {
-            (CREATED | MOVED, Some(to)) => Some(to.to_owned()),
-            _ => state,
-        })
-}
-
 pub(crate) fn state(db: &Connection, key: &str) -> Result<Option<String>> {
-    let mut st =
-        db.prepare("SELECT kind, to_state FROM work_item_log WHERE key = ?1 ORDER BY n")?;
-    let log = st
-        .query_map([key], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(fold(
-        log.iter().map(|(kind, to)| (kind.as_str(), to.as_deref())),
-    ))
+    Ok(db
+        .query_row(
+            "SELECT to_state FROM work_item_log WHERE key = ?1
+         AND kind IN ('created','moved') AND to_state IS NOT NULL ORDER BY n DESC LIMIT 1",
+            [key],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 pub(crate) fn ensure(db: &Connection, key: &str, event: &str) -> Result<String> {
@@ -285,10 +282,11 @@ pub(crate) fn reported(
     key: &str,
     run: &str,
     role: &RoleRun,
-    (agent, machine): (&str, &str),
+    machine: &str,
     report: &Value,
-    spent: Option<&crate::machine_work::Spent>,
+    done: &crate::machine_work::WorkDone,
 ) -> Result<()> {
+    let spent = done.spent.as_ref();
     let tokens = spent.and_then(|s| s.tokens.as_ref());
     append(
         db,
@@ -301,7 +299,8 @@ pub(crate) fn reported(
             detail: json!({
                 "role": role.role,
                 "stage": role.stage,
-                "agent": agent,
+                "agent": done.agent.as_deref().unwrap_or_default(),
+                "work": done.id,
                 "machine": machine,
                 "status": report["status"],
                 "summary": report["summary"],

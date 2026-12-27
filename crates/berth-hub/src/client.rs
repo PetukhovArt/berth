@@ -638,8 +638,19 @@ impl HubClient {
     }
 
     pub async fn role_signal(&self, signal: &crate::RoleSignal) -> Result<Value> {
-        self.call("POST", "/work-items/role", Some(json!(signal)))
-            .await
+        self.subagent_signal(signal, None).await
+    }
+
+    pub async fn subagent_signal(
+        &self,
+        signal: &crate::RoleSignal,
+        subagent: Option<&str>,
+    ) -> Result<Value> {
+        let mut body = json!(signal);
+        if let Some(id) = subagent {
+            body["subagent"] = json!(id);
+        }
+        self.call("POST", "/work-items/role", Some(body)).await
     }
 
     pub async fn sandbox_ended(&self, work: &str, outcome: &str) -> Result<()> {

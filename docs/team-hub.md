@@ -443,10 +443,14 @@ The Factory panel in the desktop app (the sidebar button, or `Open the Factory p
 palette) reads every hub you reach. It lists the Work Items that wait on you first, with the question
 they wait on, then the rest grouped by state with the number of your answers each one took. Below
 them each role's median time and tokens, the time on a log scale, and the runs at least three times
-slower or faster, or heavier or lighter, than their role's median once the role has three runs.
-Clicking a row opens the Work Item's Channel, where its runs post. Time counts from the start of the
-role's Agent to its report; tokens are read from the Agent's transcript, so a harness the daemon
-cannot read reports time only.
+slower or faster, or heavier or lighter, than their role's median once the role has three measurements
+of that kind. Clicking a row opens the Work Item's Channel, where its runs post.
+
+The panel and dashboard copy count attempts when the Hub receives a role's end signal in a
+single session or a Machine's receipt for a per-stage role. Counts include failed attempts and
+missing reports. A start alone is still unresolved. Only measured values enter medians. A per-stage
+Agent reports elapsed time and, when available, transcript tokens. Single-session end signals
+carry neither measurement. The Hub leaves both empty and keeps the coordinator's usage separate.
 
 For a dashboard of your own (Grafana, Metabase, a notebook), the hub writes a copy of the factory's
 data every minute, when something changed, to `<db>.factory.db` beside its database: `hub.db`
@@ -460,11 +464,36 @@ anyway. Its tables are the contract, at the version in `meta`:
 | `meta` | `key`, `value`: `contract` (now `1`) and `exported_at` (ms since the epoch) |
 | `work_items` | `key`, `state`, `created_at`, `updated_at`, `waiting` (0 or 1), `waiting_for`, `live_run`, `owner_answers` |
 | `work_item_log` | `key`, `n`, `at`, `kind`, `from_state`, `to_state`, `run`, `detail` (JSON) |
-| `role_runs` | `key`, `run`, `at`, `role`, `stage`, `status`, `agent`, `machine`, `duration_ms`, `tokens` |
+| `role_runs` | `key`, `run`, `at`, `role`, `stage`, `status`, `agent`, `machine`, `duration_ms`, `tokens`, `outcome`, `stage_state`, `work`, `machine_id`, `parent_agent`, `subagent`, `attempt` |
 | `rule_runs` | `id`, `rule`, `status`, `state`, `reason`, `work_item`, `created_at`, `updated_at` (runs of a Work Item only) |
 
 Times are milliseconds since the epoch. A new column may be added within a contract version; a
 renamed or removed one raises it.
+
+Join `role_runs.run` to `rule_runs.id` in the same Hub. Each row names the Machine and, when
+available, its ID and placement (`work`). For a per-stage role, `agent` identifies the Agent and
+`stage` identifies the stage. For a single session, `parent_agent` identifies the coordinator and
+`stage_state` is the state assigned to the role by the installed rule. A state's name can differ
+from the stage ID. `subagent` is an opaque identifier scoped to the placement. Repeated signals
+with that identifier count once. A later valid report replaces a missing or invalid report
+for the same child, even if another child has reported in between. The attempt keeps its
+original stage and number. A report without a recognized status or one that arrives after
+the Work Item has left the stage cannot move it, even after it returns to that stage.
+Antigravity identifies a child when the spawn result supplies its conversation ID.
+
+With older clients or hooks that omit an ID, the Hub matches an end to a single open start
+before considering corrections to earlier incomplete reports. A repeated incomplete end that
+supplies the missing ID adds a `role_identified` log entry pointing to the original end.
+If several starts match, the Hub records the end without choosing a start. Only a fully
+anonymous sequence within one uninterrupted stage can still move the Work Item in this case.
+A delayed replay without an ID can be indistinguishable from another attempt.
+`attempt` numbers observed completions from 1 within each Work Item, run, role and stage or state.
+
+`outcome` records the available evidence. A `reported` attempt has a recognized `status`
+(`done`, `issues`, `blocked` or `question`). This does not verify the role's full report schema.
+`invalid` means the supplied report lacks a recognized status, `missing` means no report reached
+the Hub, and `failed` means the Machine returned an error. Historical end signals with no status
+have outcome `unknown`. Older data can lack placement and session IDs.
 
 ## Machines
 

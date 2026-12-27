@@ -18,6 +18,7 @@ struct Seen {
     role: String,
     phase: RolePhase,
     last_message: Option<String>,
+    subagent: Option<String>,
 }
 
 fn text<'a>(payload: &'a Value, keys: &[&str]) -> Option<&'a str> {
@@ -31,6 +32,7 @@ fn started(role: &str) -> Seen {
         role: role.to_owned(),
         phase: RolePhase::Started,
         last_message: None,
+        subagent: None,
     }
 }
 
@@ -39,6 +41,7 @@ fn ended(role: &str, last_message: Option<&str>) -> Seen {
         role: role.to_owned(),
         phase: RolePhase::Ended,
         last_message: last_message.map(str::to_owned),
+        subagent: None,
     }
 }
 
@@ -68,39 +71,61 @@ fn agy_spawned_roles(args: &Value) -> Vec<String> {
     }
 }
 
-fn agy_tool_roles(event: &str, payload: &Value) -> Vec<Seen> {
+fn child_id(scope: &str, child: &str) -> String {
+    let digest = berth_core::webhooks::hmac_sha256(scope.as_bytes(), child.as_bytes());
+    format!(
+        "{:032x}",
+        u128::from_be_bytes(digest[..16].try_into().unwrap())
+    )
+}
+
+fn agy_tool_roles(scope: &str, event: &str, payload: &Value) -> Vec<Seen> {
     let tool = payload["toolCall"]["name"].as_str();
     let args = &payload["toolCall"]["args"];
     match (event, tool) {
-        ("PreToolUse", Some(AGY_SPAWN)) => agy_spawned_roles(args)
-            .iter()
-            .map(|role| started(role))
-            .collect(),
         ("PostToolUse", Some(AGY_SPAWN)) => {
             let result = payload["result"].as_str().unwrap_or_default();
             let children = result
                 .split("\"conversationId\"")
                 .skip(1)
-                .filter_map(|rest| rest.split('"').nth(1).map(str::to_owned));
+                .map(|rest| rest.split('"').nth(1));
             let mut known = agy_child_roles().lock().unwrap();
-            for (child, role) in children.zip(agy_spawned_roles(args)) {
-                known.insert(child, role);
-            }
-            Vec::new()
+            children
+                .zip(agy_spawned_roles(args))
+                .filter_map(|(child, role)| {
+                    let id = child_id(scope, child.filter(|s| !s.trim().is_empty())?);
+                    let mut seen = started(&role);
+                    known.insert(id.clone(), role);
+                    seen.subagent = Some(id);
+                    Some(seen)
+                })
+                .collect()
         }
         ("PreToolUse", Some(AGY_REPLY)) => {
-            let child = payload["conversationId"].as_str().unwrap_or_default();
-            let role = agy_child_roles().lock().unwrap().remove(child);
-            role.map(|role| vec![ended(&role, args["Message"].as_str())])
-                .unwrap_or_default()
+            let Some(child) = text(payload, &["conversationId"]) else {
+                return vec![];
+            };
+            let id = child_id(scope, child);
+            let role = agy_child_roles().lock().unwrap().remove(&id);
+            role.map(|role| {
+                let mut seen = ended(&role, args["Message"].as_str());
+                seen.subagent = Some(id);
+                vec![seen]
+            })
+            .unwrap_or_default()
         }
         _ => Vec::new(),
     }
 }
 
-fn roles_in_hook(event: &str, payload: &Value) -> Vec<Seen> {
+fn roles_in_hook(scope: &str, event: &str, payload: &Value) -> Vec<Seen> {
     let mut seen = subagent_hook_roles(event, payload);
-    seen.extend(agy_tool_roles(event, payload));
+    if let Some(child) = text(payload, &["agent_id", "subagent_id", "subagentId"]) {
+        for role in &mut seen {
+            role.subagent = Some(child_id(scope, child));
+        }
+    }
+    seen.extend(agy_tool_roles(scope, event, payload));
     seen
 }
 
@@ -157,13 +182,19 @@ pub(crate) fn observe_placed_agent_hook(
     let Ok(payload) = serde_json::from_str::<Value>(body) else {
         return;
     };
-    let signals: Vec<RoleSignal> = roles_in_hook(event, &payload)
+    let scope = format!("{hub_key}\0{work}\0{agent}");
+    let signals: Vec<_> = roles_in_hook(&scope, event, &payload)
         .into_iter()
-        .map(|seen| RoleSignal {
-            work: work.clone(),
-            role: seen.role,
-            phase: seen.phase,
-            report: seen.last_message.as_deref().and_then(last_json_block),
+        .map(|seen| {
+            (
+                seen.subagent,
+                RoleSignal {
+                    work: work.clone(),
+                    role: seen.role,
+                    phase: seen.phase,
+                    report: seen.last_message.as_deref().and_then(last_json_block),
+                },
+            )
         })
         .collect();
     if signals.is_empty() {
@@ -178,10 +209,50 @@ pub(crate) fn observe_placed_agent_hook(
         else {
             return;
         };
-        for signal in &signals {
-            if let Err(e) = hub.role_signal(signal).await {
+        for (subagent, signal) in &signals {
+            if let Err(e) = hub.subagent_signal(signal, subagent.as_deref()).await {
                 tracing::debug!(work = %signal.work, role = %signal.role, error = %e, "telling the hub about a role failed");
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn child_ids_join_handbacks_and_stops_only_in_their_placement() {
+        let start = json!({"agent_id":"child", "agent_type":"role"});
+        let end = json!({"subagentId":"child","subagentType":"role"});
+        let handback = json!({"agent_id":"child","agent_type":"role","tool_name":CLAUDE_HANDBACK});
+        let id = |scope, event, payload| {
+            roles_in_hook(scope, event, payload)[0]
+                .subagent
+                .clone()
+                .unwrap()
+        };
+        let initial = id("work", "SubagentStart", &start);
+        assert_eq!(initial.len(), 32);
+        assert_eq!(initial, id("work", "PreToolUse", &handback));
+        assert_eq!(initial, id("work", "SubagentStop", &end));
+        assert_ne!(initial, id("other", "SubagentStop", &end));
+    }
+
+    #[test]
+    fn placements_do_not_share_antigravity_conversation_ids() {
+        let spawn = json!({"toolCall":{"name":AGY_SPAWN,"args":{"TypeName":"role"}},
+                          "result":r#"{"conversationId":"child"}"#});
+        let reply = json!({"toolCall":{"name":AGY_REPLY},"conversationId":"child"});
+        let mut starts = roles_in_hook("hub-a", "PreToolUse", &spawn);
+        starts.extend(roles_in_hook("hub-a", "PostToolUse", &spawn));
+        assert_eq!(starts.len(), 1);
+        assert_eq!(starts[0].phase, RolePhase::Started);
+        assert!(roles_in_hook("hub-b", "PreToolUse", &reply).is_empty());
+        let seen = roles_in_hook("hub-a", "PreToolUse", &reply);
+        assert_eq!(seen[0].subagent, Some(child_id("hub-a", "child")));
+        assert_eq!(starts[0].subagent, seen[0].subagent);
+        assert_eq!(seen[0].role, "role");
+    }
 }
