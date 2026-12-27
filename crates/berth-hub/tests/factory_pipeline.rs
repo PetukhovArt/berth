@@ -1125,6 +1125,105 @@ async fn factory_mixed_child_ids_count_a_repeated_missing_stop_once() {
 }
 
 #[tokio::test]
+async fn factory_lineage_does_not_assign_identified_stops_to_concurrent_anonymous_starts() {
+    use berth_hub::RolePhase::*;
+    let dir = tempfile::tempdir().unwrap();
+    let (f, work) = single_session(dir.path(), "closed").await;
+    for _ in 0..2 {
+        f.ann
+            .role_signal(&triage(&work, Started, None))
+            .await
+            .unwrap();
+    }
+    let end = triage(&work, Ended, Some(json!({"status":"done","exit":"spec"})));
+    for id in ["a".repeat(32), "b".repeat(32)] {
+        f.ann.subagent_signal(&end, Some(&id)).await.unwrap();
+    }
+    let item = f.ann.work_item(KEY).await.unwrap();
+    assert_eq!(item.item.state, "triage");
+    let mut ends = item.log.iter().filter(|e| e.kind == "role_ended");
+    for id in ["a".repeat(32), "b".repeat(32)] {
+        let detail = &ends.next().unwrap().detail;
+        assert_eq!(detail["subagent"], id);
+        assert!(detail["started"].is_null());
+        assert!(detail["stage_state"].is_null());
+        assert_eq!(detail["ambiguous"], true);
+    }
+    assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 2);
+}
+
+#[tokio::test]
+async fn factory_lineage_preserves_a_missing_stop_across_an_anonymous_retry() {
+    use berth_hub::RolePhase::*;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut f, work) = single_session(dir.path(), "closed").await;
+    let a = "a".repeat(32);
+    let b = "b".repeat(32);
+    let done = triage(&work, Ended, Some(json!({"status":"done","exit":"spec"})));
+    for phase in [Started, Ended, Started] {
+        f.ann
+            .role_signal(&triage(&work, phase, None))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        f.ann.subagent_signal(&done, Some(&b)).await.unwrap()["moved"],
+        "spec"
+    );
+    f.ann
+        .subagent_signal(&triage(&work, Started, None), Some(&"c".repeat(32)))
+        .await
+        .unwrap();
+    f.ann.subagent_signal(&done, Some(&a)).await.unwrap();
+    let item = f.ann.work_item(KEY).await.unwrap();
+    assert_eq!(item.item.state, "triage");
+    let ends: Vec<_> = item.log.iter().filter(|e| e.kind == "role_ended").collect();
+    assert_eq!(ends[2].detail["replaces"], ends[0].n);
+    assert_eq!(ends[2].detail["left_stage"], true);
+    f.restart().await;
+    assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 2);
+    assert_eq!(
+        triage_attempts(dir.path()),
+        [(1, a, "done".into()), (2, b, "done".into())]
+    );
+}
+
+#[tokio::test]
+async fn factory_lineage_remembers_a_replayed_missing_stops_id_across_roles() {
+    use berth_hub::RolePhase::*;
+    for replay_first in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut f, work) = single_session(dir.path(), "closed").await;
+        let a = "a".repeat(32);
+        let b = "b".repeat(32);
+        let start = triage(&work, Started, None);
+        let missing = triage(&work, Ended, None);
+        f.ann.role_signal(&start).await.unwrap();
+        f.ann.role_signal(&missing).await.unwrap();
+        if replay_first {
+            f.ann.subagent_signal(&missing, Some(&a)).await.unwrap();
+        }
+        let mut planner = start.clone();
+        planner.role = "jig:planner".into();
+        f.ann.role_signal(&planner).await.unwrap();
+        f.ann.subagent_signal(&missing, Some(&a)).await.unwrap();
+        assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 1);
+        f.restart().await;
+        f.ann.role_signal(&start).await.unwrap();
+        let done = triage(&work, Ended, Some(json!({"status":"done","exit":"spec"})));
+        f.ann.subagent_signal(&done, Some(&a)).await.unwrap();
+        assert_eq!(f.ann.work_item(KEY).await.unwrap().item.state, "triage");
+        let issues = triage(&work, Ended, Some(json!({"status":"issues"})));
+        f.ann.subagent_signal(&issues, Some(&b)).await.unwrap();
+        f.restart().await;
+        assert_eq!(
+            triage_attempts(dir.path()),
+            [(1, a, "done".into()), (2, b, "issues".into())]
+        );
+    }
+}
+
+#[tokio::test]
 async fn factory_anonymous_retry_after_a_lost_stop_still_advances() {
     use berth_hub::RolePhase::*;
     let dir = tempfile::tempdir().unwrap();
