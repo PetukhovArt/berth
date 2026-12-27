@@ -5,7 +5,20 @@ on:
     branches: [main]
     paths: &accounting
       - .github/workflows/usage-unix.yml
+      - crates/berth/src/sessions.rs
       - crates/berth-core/src/model_access/**
+      - crates/berth-daemon/src/acp/driver/codex_profile.rs
+      - crates/berth-daemon/src/agent/antigravity.rs
+      - crates/berth-daemon/src/agent/chat.rs
+      - crates/berth-daemon/src/agent/claude.rs
+      - crates/berth-daemon/src/agent/codex.rs
+      - crates/berth-daemon/src/agent/grok.rs
+      - crates/berth-daemon/src/agent/mod.rs
+      - crates/berth-daemon/src/embedded_hub.rs
+      - crates/berth-daemon/src/machines.rs
+      - crates/berth-daemon/src/sibling.rs
+      - crates/berth-daemon/src/store.rs
+      - crates/berth-daemon/src/tracker/forge_watch*.rs
       - crates/berth-daemon/src/usage.rs
       - crates/berth-daemon/src/usage/**
       - crates/berth-daemon/src/usage_store.rs
@@ -13,13 +26,19 @@ on:
       - crates/berth-daemon/src/model_access/**
       - crates/berth-daemon/src/factory_roles.rs
       - crates/berth-daemon/src/role_spent.rs
+      - crates/berth-hub/src/client.rs
+      - crates/berth-hub/src/lib.rs
+      - crates/berth-hub/src/protocol.rs
+      - crates/berth-hub/src/server.rs
       - crates/berth-hub/src/models.rs
       - crates/berth-hub/src/models/**
       - crates/berth-hub/src/factory.rs
+      - crates/berth-hub/src/factory/**
       - crates/berth-hub/src/role_follow.rs
       - crates/berth-hub/src/rules/role.rs
       - crates/berth-hub/src/work_items.rs
       - crates/berth-hub/tests/models.rs
+      - crates/berth-hub/tests/factory_outcomes.rs
       - crates/berth-hub/tests/factory_pipeline.rs
       - crates/berth-hub/tests/role_runs.rs
   pull_request:
@@ -61,13 +80,19 @@ jobs:
           }
           check_tests -p berth-daemon --lib usage::tests::
           check_tests -p berth-daemon --lib usage::native_tests::
+          check_tests -p berth-daemon --lib usage::capture::tests::
           check_tests -p berth-daemon --lib usage_store::
+          check_tests -p berth-daemon --lib store::tests::usage_
+          check_tests -p berth-daemon --lib sampler::live_tokens_
           check_tests -p berth-daemon --lib model_access::delivery::
           check_tests -p berth-daemon --lib model_access::ownership::
           check_tests -p berth-daemon --lib model_access::report::
           check_tests -p berth-daemon --lib factory_roles::
+          check_tests -p berth-daemon --lib tracker::forge_watch
           check_tests -p berth-hub --lib factory::
           check_tests -p berth-hub --test models usage_events::
           check_tests -p berth-hub --test models a_repeated_usage_report
+          check_tests -p berth-hub --test factory_outcomes
           check_tests -p berth-hub --test factory_pipeline factory_
           check_tests -p berth-hub --test role_runs factory_counts_
+          check_tests -p berth --bin berth sessions::tests::chat_usage_status_
