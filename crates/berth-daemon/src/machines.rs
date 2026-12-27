@@ -154,7 +154,7 @@ async fn register_on(
 ) -> Result<MachineView> {
     let registration = registration(daemon, config, hub_key).await?;
     let view = hub.register_machine(&registration).await?;
-    if hub_key != crate::embedded_hub::KEY && registration.id == view.id {
+    if registration.id == view.id {
         crate::model_access::ownership::registered(&daemon.store, hub_key, &view.id, &view.owner);
     }
     crate::reach::probe_later(view.probe.clone());
@@ -245,6 +245,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (_hub, embedded) = test_hub(dir.path(), "embedded").await;
         let daemon = test_daemon();
+        crate::model_access::ownership::embedded(&daemon.store, &embedded.me().await.unwrap().id);
         let config = Config {
             machine_name: Some("build-box".into()),
             machine_labels: vec!["gpu".into()],
@@ -258,6 +259,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(first.id, again.id, "the id is made once and kept");
+        let machine: String = daemon
+            .store
+            .conn()
+            .query_row(
+                "SELECT machine FROM usage_identities WHERE personal AND member=?1",
+                [&first.owner],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(machine, first.id);
         assert!(first.id.starts_with(ID_PREFIX), "{}", first.id);
 
         let hubs = RuleHubs {
