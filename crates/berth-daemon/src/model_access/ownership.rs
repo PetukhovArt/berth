@@ -63,10 +63,7 @@ fn read(db: &Connection, agent: &AgentId, at_ms: i64) -> Result<Option<Owner>> {
     let until_ms: Option<i64> = row.get(10)?;
     let current: Option<String> = row.get(12)?;
     let kind: String = row.get(5)?;
-    if until_ms.is_none()
-        && provider != current
-        && (provider.is_some() || current.as_deref() != Some(kind.as_str()))
-    {
+    if until_ms.is_none() && !matches_provider(provider.as_deref(), current.as_deref(), &kind) {
         return Ok(None);
     }
     Ok(Some(Owner {
@@ -86,6 +83,10 @@ fn read(db: &Connection, agent: &AgentId, at_ms: i64) -> Result<Option<Owner>> {
         from_ms: row.get(9)?,
         until_ms,
     }))
+}
+
+fn matches_provider(stored: Option<&str>, current: Option<&str>, kind: &str) -> bool {
+    stored == current || (stored.is_none() && current == Some(kind))
 }
 
 pub(crate) fn embedded(store: &Store, member: &str) {
@@ -171,11 +172,7 @@ fn update_personal(db: &Connection, agent: &AgentId, inactive_at: i64) -> Result
     let Some(mut next) = verified(db, agent, None)? else {
         return Ok(());
     };
-    if prior.same_scope(&next)
-        && prior.project == next.project
-        && prior.agent_kind == next.agent_kind
-        && prior.provider == next.provider
-    {
+    if prior.same_source(&next) && prior.provider == next.provider {
         next.from_ms = now;
         next.parent = prior.parent;
         insert(db, &next)?;
@@ -236,25 +233,27 @@ fn pin(store: &Store, agent: &AgentId, change: Change<'_>) -> Result<()> {
             }
             owner
         }
-        (Change::Renew(leased), Some(prior)) => verified(&tx, agent, Some(leased))?
-            .filter(|o| {
-                prior.same_scope(o)
-                    && prior.project == o.project
-                    && prior.machine == o.machine
-                    && prior.agent_kind == o.agent_kind
-            })
-            .map(|mut o| {
+        (change, Some(prior)) => {
+            let candidate = match change {
+                Change::Renew(leased) if prior.lease.is_some() => {
+                    verified(&tx, agent, Some(leased))?.filter(|o| {
+                        matches_provider(
+                            prior.provider.as_deref(),
+                            o.provider.as_deref(),
+                            o.agent_kind.as_str(),
+                        )
+                    })
+                }
+                Change::Switch(provider) if prior.lease.is_none() => {
+                    verified(&tx, agent, None)?.filter(|o| o.provider.as_deref() == Some(provider))
+                }
+                _ => None,
+            };
+            candidate.filter(|o| prior.same_source(o)).map(|mut o| {
                 o.from_ms = o.from_ms.max(now);
                 o.parent = prior.parent;
                 o
-            }),
-        (Change::Switch(provider), Some(mut o))
-            if o.lease.is_none() && AgentKind::of_provider(provider) == o.agent_kind =>
-        {
-            o.from_ms = now;
-            o.until_ms = None;
-            o.provider = Some(provider.into());
-            Some(o)
+            })
         }
         _ => None,
     };
@@ -266,6 +265,13 @@ fn pin(store: &Store, agent: &AgentId, change: Change<'_>) -> Result<()> {
 }
 
 impl Owner {
+    fn same_source(&self, other: &Self) -> bool {
+        self.same_scope(other)
+            && self.project == other.project
+            && self.machine == other.machine
+            && self.agent_kind == other.agent_kind
+    }
+
     pub(crate) fn same_scope(&self, other: &Self) -> bool {
         self.member == other.member
             && self.workspace == other.workspace
@@ -278,9 +284,10 @@ fn verified(db: &Connection, agent: &AgentId, leased: Option<&Leased>) -> Result
     let mut statement = db.prepare(
         "SELECT a.kind, a.acp_provider, a.created_at, p.id, w.hub_workspace, i.member, i.machine
          FROM agents a JOIN worktrees t ON t.id=a.worktree_id JOIN projects p ON p.id=t.project_id
+         LEFT JOIN agent_model_access m ON m.agent_id=a.id
          LEFT JOIN hub_workspaces w ON w.workspace_id=p.workspace_id AND w.hub_key=?2
          JOIN usage_identities i ON i.personal=?3 AND i.hub=?4
-         WHERE a.id=?1 AND CASE WHEN ?5
+         WHERE a.id=?1 AND m.hub_key IS ?7 AND m.account IS ?8 AND CASE WHEN ?5
            THEN i.machine=COALESCE(?6, (SELECT machine FROM machine_identity WHERE id=1))
            ELSE NOT a.archived AND a.ended_at=0 END",
     )?;
@@ -290,7 +297,9 @@ fn verified(db: &Connection, agent: &AgentId, leased: Option<&Leased>) -> Result
         hub == KEY,
         destination(hub),
         leased.is_some(),
-        crate::sandbox_run::mode().map(|mode| &mode.machine)
+        crate::sandbox_run::mode().map(|mode| &mode.machine),
+        leased.map(|l| &l.hub_key),
+        leased.map(|l| &l.lease.account)
     ])?;
     let Some(row) = rows.next()? else {
         return Ok(None);
@@ -306,7 +315,9 @@ fn verified(db: &Connection, agent: &AgentId, leased: Option<&Leased>) -> Result
             let lease = &l.lease;
             let Some(at) = lease.at else { return Ok(None) };
             from_ms = from_ms.max(at);
-            if lease.member.as_deref() != Some(&member) || from_ms >= lease.expires_at {
+            if lease.member.as_deref() != Some(&member)
+                || from_ms.max(epoch_ms()) >= lease.expires_at
+            {
                 return Ok(None);
             }
             (
