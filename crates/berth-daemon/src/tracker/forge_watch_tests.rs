@@ -15,6 +15,7 @@ use crate::store::Store;
 struct Forge {
     authored: Vec<u64>,
     merged: bool,
+    checks_forbidden: bool,
 }
 
 type Shared = Arc<Mutex<Forge>>;
@@ -44,15 +45,22 @@ async fn mock() -> (String, Shared) {
         Json(json!({ "items": items }))
     };
     let pull = |State(forge): State<Shared>, Path((_, _, n)): Path<(String, String, u64)>| async move {
-        Json(
-            json!({ "number": n, "merged": forge.lock().unwrap().merged, "mergeable": true,
-                     "head": { "sha": "abc123", "ref": "fix" }, "base": { "ref": "main" } }),
-        )
+        let merged = forge.lock().unwrap().merged;
+        Json(json!({ "number": n, "merged": merged, "mergeable": true,
+            "state": if merged { "closed" } else { "open" }, "user": { "login": "ann" },
+            "created_at": "2026-01-03T00:00:00Z",
+            "merged_at": merged.then_some("2026-01-04T00:00:00Z"),
+            "head": { "sha": "abc123", "ref": "factory/org/app#4", "repo": {"full_name":"org/app"} },
+            "base": { "ref": "main", "repo": {"full_name":"org/app","default_branch":"main"} }
+        }))
     };
-    let checks = || async {
-        Json(
+    let checks = |State(forge): State<Shared>| async move {
+        if forge.lock().unwrap().checks_forbidden {
+            return Err(axum::http::StatusCode::FORBIDDEN);
+        }
+        Ok(Json(
             json!({ "check_runs": [{ "name": "test", "conclusion": "failure" }, { "name": "lint", "conclusion": "success" }] }),
-        )
+        ))
     };
     let comments = || async {
         Json(json!([
@@ -103,6 +111,30 @@ impl Caught {
             .map(|e| (e.kind.name().to_owned(), e.id))
             .collect()
     }
+}
+
+#[tokio::test]
+async fn a_denied_checks_read_does_not_lose_the_merge() {
+    let (url, forge) = mock().await;
+    forge.lock().unwrap().authored = vec![1];
+    forge.lock().unwrap().checks_forbidden = true;
+    let hub = Github::new(&url, "token".into()).unwrap();
+    let caught = Arc::new(Caught::default());
+    let emit = Emitter::new(Source::new("forge", ""), caught.clone());
+    let store = Store::open_in_memory().unwrap();
+    let projects = vec!["org/app".to_owned()];
+    poll(&store, &projects, &hub, &emit).await.unwrap();
+    caught.take();
+    forge.lock().unwrap().authored.clear();
+    forge.lock().unwrap().merged = true;
+    poll(&store, &projects, &hub, &emit).await.unwrap();
+    assert_eq!(
+        caught.take(),
+        [(
+            "forge.merge_request_merged".into(),
+            "forge:github/org/app/1:merge_request_merged".into()
+        )]
+    );
 }
 
 #[tokio::test]

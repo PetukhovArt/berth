@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
-use axum::http::Uri;
+use axum::http::{StatusCode, Uri};
 use axum::{Json, Router};
 use berth_core::watcher::{BoxFuture, Dispatch, Emitter, Event, Source};
 use serde_json::{json, Value};
@@ -13,6 +13,8 @@ use crate::store::Store;
 #[derive(Default)]
 struct Lab {
     open: bool,
+    closed: bool,
+    jobs_forbidden: bool,
     project_reads: usize,
 }
 
@@ -20,13 +22,14 @@ type Shared = Arc<Mutex<Lab>>;
 
 const MR: &str = "/projects/org%2Fapp/merge_requests/7";
 
-async fn answer(State(lab): State<Shared>, uri: Uri) -> Json<Value> {
-    let open = lab.lock().unwrap().open;
+async fn answer(State(lab): State<Shared>, uri: Uri) -> Result<Json<Value>, StatusCode> {
+    let mut lab = lab.lock().unwrap();
+    let open = lab.open;
     let path = uri.path();
-    Json(match path {
+    Ok(Json(match path {
         "/user" => json!({ "username": "ann" }),
         "/projects/org%2Fapp" => {
-            lab.lock().unwrap().project_reads += 1;
+            lab.project_reads += 1;
             if open {
                 json!({"id": 8, "path_with_namespace": "org/app", "default_branch": "trunk"})
             } else {
@@ -41,13 +44,16 @@ async fn answer(State(lab): State<Shared>, uri: Uri) -> Json<Value> {
             "source_project_id": 8,
             "target_project_id": 8,
             "created_at": "2026-01-03T00:00:00Z",
-            "merged_at": if open { None } else { Some("2026-01-04T00:00:00Z") },
-            "state": if open { "opened" } else { "merged" },
+            "merged_at": (!open && !lab.closed).then_some("2026-01-04T00:00:00Z"),
+            "state": if open { "opened" } else if lab.closed { "closed" } else { "merged" },
             "source_branch": "factory/org/app#4",
             "target_branch": "main",
             "has_conflicts": false,
             "head_pipeline": { "id": 55, "status": "failed" },
         }),
+        "/projects/org%2Fapp/pipelines/55/jobs" if lab.jobs_forbidden => {
+            return Err(StatusCode::FORBIDDEN)
+        }
         "/projects/org%2Fapp/pipelines/55/jobs" => json!([{ "name": "lint" }]),
         _ if path == format!("{MR}/discussions") => json!([
             { "id": "d1", "notes": [{ "resolvable": true, "resolved": false,
@@ -58,7 +64,7 @@ async fn answer(State(lab): State<Shared>, uri: Uri) -> Json<Value> {
               "author": { "username": "ann" }, "body": "my own note" }] }
         ]),
         _ => json!({}),
-    })
+    }))
 }
 
 async fn mock() -> (String, Shared) {
@@ -97,6 +103,57 @@ impl Caught {
 
 fn names(events: &[(String, Value)]) -> Vec<&str> {
     events.iter().map(|(name, _)| name.as_str()).collect()
+}
+
+#[tokio::test]
+async fn only_this_hosts_observed_requests_survive_a_denied_jobs_read() {
+    let (url, lab) = mock().await;
+    let gitlab = Gitlab::new(&url, "token".into()).unwrap();
+    let project = berth_core::tracker::TrackerProject::parse("gitlab:example.com/org/app").unwrap();
+    let caught = Arc::new(Caught::default());
+    let emit = Emitter::new(Source::new("forge", ""), caught.clone());
+    let store = Store::open_in_memory().unwrap();
+    store
+        .conn()
+        .execute(
+            "INSERT INTO forge_merge_requests (key,project,number,memory)
+         VALUES ('gitlab/org/app/7','org/app',7,'{}')",
+            [],
+        )
+        .unwrap();
+    lab.lock().unwrap().open = false;
+    poll(&store, &project, &gitlab, None, &emit).await.unwrap();
+    assert!(caught.take().is_empty(), "a hostless record proves nothing");
+    lab.lock().unwrap().open = true;
+    lab.lock().unwrap().jobs_forbidden = true;
+    poll(&store, &project, &gitlab, None, &emit).await.unwrap();
+    assert!(caught.take().is_empty());
+    lab.lock().unwrap().open = false;
+    poll(&store, &project, &gitlab, None, &emit).await.unwrap();
+    assert_eq!(names(&caught.take()), ["forge.merge_request_merged"]);
+}
+
+#[tokio::test]
+async fn closing_a_request_cannot_forget_a_merge_on_another_host() {
+    let (url_a, a) = mock().await;
+    let (url_b, b) = mock().await;
+    let lab_a = Gitlab::new(&url_a, "token".into()).unwrap();
+    let lab_b = Gitlab::new(&url_b, "token".into()).unwrap();
+    let project_a = berth_core::tracker::TrackerProject::parse("gitlab:a.example/org/app").unwrap();
+    let project_b = berth_core::tracker::TrackerProject::parse("gitlab:b.example/org/app").unwrap();
+    let caught = Arc::new(Caught::default());
+    let emit = Emitter::new(Source::new("forge", ""), caught.clone());
+    let store = Store::open_in_memory().unwrap();
+    poll(&store, &project_a, &lab_a, None, &emit).await.unwrap();
+    poll(&store, &project_b, &lab_b, None, &emit).await.unwrap();
+    caught.take();
+    a.lock().unwrap().open = false;
+    a.lock().unwrap().closed = true;
+    poll(&store, &project_a, &lab_a, None, &emit).await.unwrap();
+    assert!(caught.take().is_empty());
+    b.lock().unwrap().open = false;
+    poll(&store, &project_b, &lab_b, None, &emit).await.unwrap();
+    assert_eq!(names(&caught.take()), ["forge.merge_request_merged"]);
 }
 
 #[tokio::test]
