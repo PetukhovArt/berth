@@ -2601,6 +2601,62 @@ mod tests {
     }
 
     #[test]
+    fn usage_upgrade_keeps_legacy_counts_unpriced_until_measured_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("daemon.db");
+        let db = Connection::open(&path).unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("ADD COLUMN total_known"))
+            .unwrap();
+        db.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        for migration in &MIGRATIONS[..before] {
+            db.execute_batch(migration).unwrap();
+        }
+        db.pragma_update(None, "user_version", before as i64)
+            .unwrap();
+        db.execute_batch(
+            "INSERT INTO projects(id,name,repo_path,created_at,workspace_id) VALUES('p','project','repo',0,'default');
+             INSERT INTO worktrees(id,project_id,path,branch,created_at) VALUES('w','p','tree','main',0);
+             INSERT INTO agents(id,worktree_id,name,created_at) VALUES('a','w','existing',0);
+             INSERT INTO agent_usage VALUES('a','session','model',10,20,3,4,5,'lease',7,6);",
+        ).unwrap();
+        drop(db);
+        let store = Store::open(&path).unwrap();
+        let rates = serde_json::from_str(r#"{"model":{"input":1,"output":2,"cache_read":1,"cache_write_5m":1,"cache_write_1h":1}}"#).unwrap();
+        let usage = |store: &Store| {
+            let data = crate::usage_store::get(store, None, &rates).unwrap();
+            serde_json::from_str::<serde_json::Value>(&data).unwrap()["agents"][0].clone()
+        };
+        let old = usage(&store);
+        assert_eq!(old["partial"], true);
+        assert_eq!(old["total_known"], false);
+        assert!(old["cost"].is_null());
+        assert!(store.conn().query_row(
+            "SELECT input=10 AND output=20 AND cache_read=3 AND cache_write_5m=4 AND cache_write_1h=5
+                   AND lease='lease' AND updated_at=7 AND reported_at=6 FROM agent_usage", [], |r| r.get::<_, bool>(0)
+        ).unwrap());
+        let agent = AgentId("a".into());
+        let mut tokens = berth_core::TokenUsage::default();
+        tokens.add(
+            "model",
+            &berth_core::ModelTokens {
+                input: 5,
+                ..Default::default()
+            },
+        );
+        let mut sweep = crate::usage::Sweep::default();
+        sweep.sessions.insert(agent.clone(), "session".into());
+        sweep.tokens.insert(agent, tokens);
+        crate::usage_store::record(&store, &sweep).unwrap();
+        drop(store);
+        let current = usage(&Store::open(&path).unwrap());
+        assert_eq!(current["partial"], false);
+        assert_eq!(current["total_known"], true);
+        assert!(current["cost"].is_number());
+    }
+
+    #[test]
     fn usage_messages_upgrade_preserves_cursors_and_retries_after_failure() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("daemon.db");

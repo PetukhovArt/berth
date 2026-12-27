@@ -11,6 +11,151 @@ use berth_core::AgentKind;
 use serde_json::json;
 use std::sync::Arc;
 
+fn with_source(kind: AgentKind, check: impl FnOnce(Source, String)) {
+    let daemon = crate::registry::tests::test_daemon();
+    seed_projects(&daemon, &["p"]);
+    seed_worktree(&daemon, "p", "w", "/tmp/p", true);
+    seed_agent(&daemon, "a", "w", Some("session"));
+    let store = &daemon.store;
+    ownership::embedded(store, "m-111111111111");
+    store
+        .conn()
+        .execute(
+            "INSERT INTO hub_workspaces VALUES('default','embedded','w-222222222222')",
+            [],
+        )
+        .unwrap();
+    let start = epoch_ms() / 1000 * 1000;
+    store
+        .conn()
+        .execute(
+            "UPDATE agents SET kind=?1, created_at=?2 WHERE id='a'",
+            rusqlite::params![kind.as_str(), start],
+        )
+        .unwrap();
+    let agent = AgentId("a".into());
+    Access::Personal.record_for(store, &agent).unwrap();
+    let stamp = store
+        .conn()
+        .query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%SZ',?1 / 1000,'unixepoch')",
+            [start],
+            |r| r.get(0),
+        )
+        .unwrap();
+    check(
+        Source {
+            store,
+            latest: ownership::latest(store, &agent).unwrap().unwrap(),
+            session: "session",
+            launches: vec![Launch {
+                agent,
+                start,
+                end: None,
+            }],
+        },
+        stamp,
+    );
+}
+
+#[test]
+fn claude_capture_distinguishes_unknown_model_and_partial_cache() {
+    with_source(AgentKind::Claude, |source, stamp| {
+        let event = |model: Option<&str>, usage| {
+            let mut row = json!({"type":"assistant","timestamp":stamp,"sessionId":"session","message":{"id":"m","usage":usage}});
+            if let Some(model) = model {
+                row["message"]["model"] = model.into();
+            }
+            source
+                .event(row.to_string().as_bytes(), None, &mut false)
+                .unwrap()
+                .map(|(_, e)| e)
+        };
+        let full = json!({"input_tokens":3,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0});
+        assert!(!event(Some("model"), full.clone()).unwrap().partial);
+        assert!(event(Some("<synthetic>"), full.clone()).is_none());
+        assert!(event(Some("model"), json!({"input_tokens":null})).is_none());
+        for model in [None, Some(" "), Some("unknown"), Some("sk-secret")] {
+            let e = event(model, full.clone()).unwrap();
+            assert!(e.partial && e.model.is_none());
+            assert_eq!(e.buckets.input, Some(3));
+        }
+        let sparse = event(Some("model"), json!({"input_tokens":3})).unwrap();
+        assert!(sparse.partial);
+        assert_eq!(sparse.buckets.cache_read, None);
+        for nested in [
+            json!({"ephemeral_5m_input_tokens":0}),
+            json!({"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":2}),
+        ] {
+            let mut usage = full.clone();
+            usage["cache_creation"] = nested;
+            let e = event(Some("model"), usage).unwrap();
+            assert!(e.partial);
+            assert_eq!(e.buckets.input, Some(3));
+        }
+    });
+}
+
+#[test]
+fn codex_capture_rejects_contradictory_baselines() {
+    for (pairs, expected, partial) in [
+        (vec![(0, 10), (100, 10), (110, 10)], vec![(10, false)], true),
+        (vec![(10, 10), (10, 20)], vec![(10, false)], true),
+        (
+            vec![(10, 10), (20, 30)],
+            vec![(10, false), (10, true)],
+            true,
+        ),
+        (vec![(0, 0), (10, 10), (10, 10)], vec![(10, false)], false),
+    ] {
+        with_source(AgentKind::Codex, |source, stamp| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("sessions/rollout-test-session.jsonl");
+            let mut lines = vec![
+                json!({"type":"session_meta","timestamp":stamp,"payload":{"id":"session"}}),
+                json!({"type":"turn_context","payload":{"model":"model"}}),
+            ];
+            let count = |n| json!({"input_tokens":n,"output_tokens":0,"cached_input_tokens":0,"reasoning_output_tokens":0});
+            for &(total, last) in &pairs {
+                lines.push(json!({"type":"event_msg","timestamp":stamp,"payload":{"type":"token_count","info":{"total_token_usage":count(total),"last_token_usage":count(last)}}}));
+            }
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(
+                &path,
+                lines.iter().map(|l| format!("{l}\n")).collect::<String>(),
+            )
+            .unwrap();
+            let input = AgentTranscript {
+                agent: source.latest.agent.clone(),
+                kind: AgentKind::Codex,
+                home: dir.path().into(),
+                profile: None,
+                session_id: Some("session".into()),
+                hinted: Some(path),
+                cwd: dir.path().into(),
+            };
+            let meter = agent::of(input.kind).meter.unwrap();
+            (meter.capture)(&source, &input, meter).unwrap();
+            let payload: String = source
+                .store
+                .conn()
+                .query_row("SELECT payload FROM usage_outbox", [], |r| r.get(0))
+                .unwrap();
+            let batch: UsageBatch = serde_json::from_str(&payload).unwrap();
+            assert_eq!(
+                batch
+                    .events
+                    .iter()
+                    .map(|e| (e.buckets.input.unwrap(), e.partial))
+                    .collect::<Vec<_>>(),
+                expected,
+                "{pairs:?}"
+            );
+            assert_eq!(source.resume(None).unwrap().partial, partial, "{pairs:?}");
+        });
+    }
+}
+
 #[test]
 fn native_events_survive_replay_and_refuse_unverified_sources() {
     let dir = tempfile::tempdir().unwrap();
