@@ -1,0 +1,497 @@
+use super::*;
+use berth_core::blueprint::SessionMode;
+use berth_hub::{QueuedWork, RolePhase, RoleSignal, KIND_ANSWER};
+use std::path::PathBuf;
+
+struct Stand {
+    _dir: tempfile::TempDir,
+    db: PathBuf,
+    hub: Hub,
+    client: HubClient,
+    token: String,
+    forge: &'static str,
+    taken: Vec<String>,
+}
+
+const GITHUB: (&str, &str) = ("github.com", "github:org/app");
+const GITLAB: (&str, &str) = ("lab.example.org", "gitlab:lab.example.org/org/app");
+
+fn compiled(session: SessionMode) -> Vec<Value> {
+    let mut source =
+        blueprint::read(include_str!("../fixtures/first-path.blueprint.json"), None).unwrap();
+    for event in [
+        json!({"on":"mr.merged","in":["triage","spec","plan"],"to":"closed"}),
+        json!({"on":"ticket.closed","to":"closed"}),
+    ] {
+        source
+            .blueprint
+            .events
+            .push(serde_json::from_value(event).unwrap());
+    }
+    let mut runner = blueprint::Runner::new("app");
+    runner.session = Some(session);
+    runner.binding = Some(blueprint::Binding {
+        workspace: "default".into(),
+        tracker: "org/app".into(),
+        forge: "org/app".into(),
+    });
+    let rules = source.compile(&runner).unwrap();
+    rules.into_iter().map(|rule| json!(rule)).collect()
+}
+
+fn usage(tokens: u64) -> Value {
+    json!({"by_model":[{"model":"m","input":tokens,"output":0,"cache_read":0,
+        "cache_write_5m":0,"cache_write_1h":0}]})
+}
+
+impl Stand {
+    async fn new(session: SessionMode, (host, forge): (&str, &'static str), own: bool) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("hub.db");
+        let (hub, client, token) = setup(&db, host, own).await;
+        for rule in compiled(session) {
+            client.publish_rule(&rule).await.unwrap();
+        }
+        Self {
+            _dir: dir,
+            db,
+            hub,
+            client,
+            token,
+            forge,
+            taken: Vec::new(),
+        }
+    }
+
+    async fn event(&self, kind: &str, key: &str, id: &str, more: Value) {
+        let mut payload = json!({"workspace":"default","issue":{"key":key},"work_item":key});
+        payload
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let event = RuleEvent {
+            id: format!("{key}:{kind}@{id}"),
+            source: Source::new(kind.split('.').next().unwrap(), ""),
+            at_ms: 1,
+            kind: kind.into(),
+            payload,
+        };
+        self.client.rule_inbound(&event).await.unwrap();
+    }
+
+    async fn work(&mut self) -> QueuedWork {
+        for _ in 0..100 {
+            let queued = self.client.machine_work(MACHINE).await.unwrap();
+            if let Some(work) = queued.into_iter().find(|w| !self.taken.contains(&w.id)) {
+                self.taken.push(work.id.clone());
+                return work;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("no work came: {:?}", self.view().await);
+    }
+
+    async fn take(&mut self, key: &str, id: &str) -> QueuedWork {
+        self.event("tracker.issue_taken", key, id, json!({})).await;
+        self.work().await
+    }
+
+    async fn receipt(&self, work: &QueuedWork, agent: &str, report: Option<Value>, tokens: u64) {
+        let done = json!({"id":work.id,"agent":agent,"report":report,
+            "spent":{"duration_ms":1,"tokens":usage(tokens)}});
+        self.client
+            .machine_work_done(&serde_json::from_value(done).unwrap())
+            .await
+            .unwrap();
+    }
+
+    async fn role(&self, work: &QueuedWork, role: &str, phase: RolePhase, report: Option<Value>) {
+        let signal = RoleSignal {
+            work: work.id.clone(),
+            role: role.into(),
+            phase,
+            report,
+        };
+        self.client.role_signal(&signal).await.unwrap();
+    }
+
+    async fn walk_single(&mut self, key: &str, id: &str) -> QueuedWork {
+        let work = self.take(key, id).await;
+        self.receipt(&work, &format!("lead-{key}-{id}"), None, 1).await;
+        self.role(&work, "jig:triage", RolePhase::Ended, Some(ready()))
+            .await;
+        self.role(&work, "jig:planner", RolePhase::Ended, Some(planned()))
+            .await;
+        work
+    }
+
+    async fn walk_per_stage(&mut self, key: &str, id: &str) {
+        let triage = self.take(key, id).await;
+        self.receipt(&triage, &format!("triage-{key}-{id}"), Some(ready()), 100)
+            .await;
+        let plan = self.work().await;
+        self.receipt(&plan, &format!("plan-{key}-{id}"), Some(planned()), 20)
+            .await;
+        self.settles(key, "plan").await;
+    }
+
+    async fn settles(&self, key: &str, state: &str) {
+        for _ in 0..100 {
+            if self.client.work_item(key).await.unwrap().item.state == state {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("{key} never reached {state}: {:?}", self.view().await);
+    }
+
+    async fn answer(&self, key: &str, text: &str) {
+        let card = self.client.work_item(key).await.unwrap().item.card;
+        let seq = card.expect("an open card").seq.to_string();
+        self.client
+            .publish(key, KIND_ANSWER, text, &[vec!["e".into(), seq]], None)
+            .await
+            .unwrap();
+    }
+
+    fn observe(&self, key: &str, number: u64, merged: bool) -> bool {
+        let project = TrackerProject::parse(self.forge).unwrap();
+        let created = now(&self.db);
+        let open = FactoryWatch {
+            key,
+            number,
+            ..open_request(&project, &created)
+        };
+        let seen = self.hub.observe_factory_mr(&self.token, open).unwrap();
+        if !merged {
+            return seen;
+        }
+        let watch = FactoryWatch {
+            merged_at: Some(&created),
+            ..open
+        };
+        self.hub.observe_factory_mr(&self.token, watch).unwrap()
+    }
+
+    fn sql(&self, sql: &str) {
+        Connection::open(&self.db)
+            .unwrap()
+            .execute_batch(sql)
+            .unwrap();
+    }
+
+    async fn view(&self) -> Value {
+        json!(self.client.factory().await.unwrap())
+    }
+
+    async fn deliveries(&self, key: &str) -> Vec<Value> {
+        let view = self.view().await;
+        let all = view["deliveries"]
+            .as_array()
+            .expect("the hub reports deliveries");
+        all.iter().filter(|d| d["key"] == key).cloned().collect()
+    }
+
+    async fn delivery(&self, key: &str) -> Value {
+        let mut found = self.deliveries(key).await;
+        assert_eq!(found.len(), 1, "{found:?}");
+        found.remove(0)
+    }
+}
+
+fn ready() -> Value {
+    json!({"status":"done","exit":"spec"})
+}
+
+fn planned() -> Value {
+    json!({"status":"done","card":"plan","goal":"g"})
+}
+
+fn assert_facts(delivery: &Value, facts: Value) {
+    for (name, want) in facts.as_object().unwrap() {
+        assert_eq!(&delivery[name], want, "{name} in {delivery}");
+    }
+}
+
+#[tokio::test]
+async fn a_clean_merge_is_a_first_pass_in_both_modes_on_both_forges() {
+    for forge in [GITHUB, GITLAB] {
+        let mut s = Stand::new(SessionMode::Single, forge, true).await;
+        s.walk_single(KEY, "1").await;
+        assert!(s.observe(KEY, 42, true));
+        let d = s.delivery(KEY).await;
+        assert_facts(
+            &d,
+            json!({"mode":"single","first_pass":true,"first_pass_gap":null,"rework":0,
+                "failed_stages":[],"tokens":null,"owner_answers":0,"automatic_retries":0,
+                "state":"plan"}),
+        );
+        assert!(d["merged_at"].as_i64() >= d["started_at"].as_i64());
+
+        let mut s = Stand::new(SessionMode::PerStage, forge, true).await;
+        s.walk_per_stage(KEY, "1").await;
+        s.answer(KEY, "approve").await;
+        s.settles(KEY, "examine").await;
+        assert!(s.observe(KEY, 42, true));
+        assert_facts(
+            &s.delivery(KEY).await,
+            json!({"mode":"per_stage","first_pass":true,"rework":0,"tokens":120,
+                "owner_answers":1,"state":"examine"}),
+        );
+    }
+}
+
+#[tokio::test]
+async fn any_return_to_the_factory_ends_the_first_pass() {
+    let mut s = Stand::new(SessionMode::PerStage, GITHUB, true).await;
+    s.walk_per_stage(KEY, "1").await;
+    s.answer(KEY, "reject").await;
+    let again = s.work().await;
+    s.receipt(&again, &format!("plan-{KEY}-1"), Some(planned()), 50)
+        .await;
+    s.settles(KEY, "plan").await;
+    assert!(s.observe(KEY, 42, true));
+    assert_facts(
+        &s.delivery(KEY).await,
+        json!({"first_pass":false,"first_pass_gap":null,"rework":2,"tokens":null,"owner_answers":1}),
+    );
+
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    let work = s.walk_single(KEY, "1").await;
+    s.role(&work, "jig:planner", RolePhase::Started, None).await;
+    let verdict = json!({"status":"issues"});
+    s.role(&work, "jig:planner", RolePhase::Ended, Some(verdict))
+        .await;
+    assert!(s.observe(KEY, 42, true));
+    assert_facts(
+        &s.delivery(KEY).await,
+        json!({"first_pass":false,"rework":2,
+            "failed_stages":[{"stage":"spec","role":"jig:planner","count":1}]}),
+    );
+}
+
+#[tokio::test]
+async fn a_merge_request_sent_back_by_a_reviewer_is_not_a_first_pass() {
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    s.walk_single(KEY, "1").await;
+    let returned = json!({"v":1,"name":"returned",
+        "trigger":{"on":"forge.returned","work_item":"{{payload.work_item}}"},
+        "reaction":{"steps":[{"post":{"channel":"{{work_item.key}}","text":"returned"}}]}});
+    s.client.publish_rule(&returned).await.unwrap();
+    s.event("forge.returned", KEY, "1", json!({})).await;
+    assert!(s.observe(KEY, 42, true));
+    assert_facts(
+        &s.delivery(KEY).await,
+        json!({"first_pass":false,"rework":0}),
+    );
+}
+
+#[tokio::test]
+async fn missing_role_evidence_leaves_the_first_pass_unknown() {
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    let work = s.walk_single(KEY, "1").await;
+    assert_facts(
+        &s.delivery(KEY).await,
+        json!({"merged_at":null,"first_pass":null,"first_pass_gap":"not_merged"}),
+    );
+    assert!(s.observe(KEY, 42, true));
+    s.role(&work, "jig:other", RolePhase::Started, None).await;
+    assert_eq!(s.delivery(KEY).await["first_pass"], true);
+    s.sql(&format!(
+        "INSERT INTO work_item_log (key,n,at,kind,run,detail)
+         SELECT key,max(n)+1,max(at),'role_started',
+           (SELECT run FROM work_item_log WHERE key='{KEY}' AND kind='run_started' LIMIT 1),
+           '{{\"role\":\"jig:planner\"}}' FROM work_item_log WHERE key='{KEY}'"
+    ));
+    assert_facts(
+        &s.delivery(KEY).await,
+        json!({"first_pass":null,"first_pass_gap":"role_unfinished"}),
+    );
+
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    let work = s.take(KEY, "1").await;
+    s.receipt(&work, "lead", None, 1).await;
+    assert!(s.observe(KEY, 42, true));
+    let gap = |code: &str| json!({"first_pass":null,"first_pass_gap":code});
+    assert_facts(&s.delivery(KEY).await, gap("no_role_reports"));
+    s.role(&work, "jig:triage", RolePhase::Ended, None).await;
+    assert_facts(&s.delivery(KEY).await, gap("role_report_missing"));
+    s.role(&work, "jig:triage", RolePhase::Ended, Some(ready()))
+        .await;
+    assert_eq!(s.delivery(KEY).await["first_pass"], true);
+}
+
+#[tokio::test]
+async fn a_second_intake_is_a_delivery_of_its_own() {
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    s.walk_single(KEY, "1").await;
+    assert!(s.observe(KEY, 42, true));
+    s.event("tracker.issue_closed", KEY, "1", json!({})).await;
+    s.settles(KEY, "closed").await;
+    let first = s.delivery(KEY).await;
+    let work = s.take(KEY, "2").await;
+    s.receipt(&work, "lead-2", None, 1).await;
+    let both = s.deliveries(KEY).await;
+    assert_eq!(both.len(), 2, "{both:?}");
+    let (old, new): (Vec<&Value>, Vec<&Value>) =
+        both.iter().partition(|d| d["run"] == first["run"]);
+    assert_eq!(old, [&first]);
+    assert_facts(
+        new[0],
+        json!({"merged_at":null,"state":"triage","rework":0,"first_pass_gap":"not_merged"}),
+    );
+    assert!(s.view().await["items"][0]["merged"].is_null());
+}
+
+#[tokio::test]
+async fn a_member_sees_only_the_deliveries_of_their_own_runs() {
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    s.walk_single(KEY, "1").await;
+    assert!(s.observe(KEY, 42, true));
+    let url = format!("http://{}", s.hub.addr);
+    let (member, token) = HubClient::pair(&url, "bob").await.unwrap();
+    let admin = HubClient::new(&url, &s.hub.admin_token).unwrap();
+    let role = AdminChange::SetRole {
+        member,
+        role: "admin".into(),
+    };
+    admin.admin_change(&role).await.unwrap();
+    let bob = HubClient::new(&url, &token).unwrap();
+    assert_eq!(json!(bob.factory().await.unwrap())["deliveries"], json!([]));
+    bob.publish_rule(&json!({"v":1,"name":"mine",
+        "trigger":{"on":"tracker.issue_taken","work_item":"{{payload.issue.key}}"},
+        "reaction":{"steps":[{"post":{"channel":"rules","text":"taken"}}]}}))
+        .await
+        .unwrap();
+    let theirs = std::mem::replace(&mut s.client, bob);
+    s.event("tracker.issue_taken", "org/app#9", "1", json!({}))
+        .await;
+    let view = s.view().await;
+    assert_eq!(view["deliveries"].as_array().unwrap().len(), 1);
+    assert_eq!(view["deliveries"][0]["key"], "org/app#9");
+    assert_facts(
+        &view["deliveries"][0],
+        json!({"mode":null,"rework":null,"tokens":null,"owner_answers":0}),
+    );
+    s.client = theirs;
+    assert_eq!(s.delivery(KEY).await["first_pass"], true);
+    assert!(s.deliveries("org/app#9").await.is_empty());
+}
+
+#[tokio::test]
+async fn a_deleted_rule_leaves_its_facts_and_nulls_only_what_it_took_away() {
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    s.walk_single(KEY, "1").await;
+    assert!(s.observe(KEY, 42, true));
+    let taken = s.take("org/app#5", "1").await;
+    s.receipt(&taken, "lead-5", None, 1).await;
+    let before = s.delivery(KEY).await;
+    assert_eq!(s.delivery("org/app#5").await["mode"], "single");
+    for rule in s.client.rules().await.unwrap() {
+        s.client.delete_rule(&rule.id).await.unwrap();
+    }
+    assert_eq!(s.delivery(KEY).await, before);
+    s.sql("UPDATE work_item_log SET detail=json_remove(detail,'$.mode') WHERE kind='run_started'");
+    assert_eq!(s.delivery("org/app#5").await["mode"], Value::Null);
+}
+
+#[tokio::test]
+async fn answers_late_answers_and_retries_are_separate_facts() {
+    let mut s = Stand::new(SessionMode::PerStage, GITHUB, true).await;
+    let first = s.take(KEY, "1").await;
+    s.receipt(&first, "a", None, 1).await;
+    let second = s.work().await;
+    s.receipt(&second, "b", Some(ready()), 1).await;
+    let plan = s.work().await;
+    s.receipt(&plan, "c", Some(planned()), 1).await;
+    s.settles(KEY, "plan").await;
+    let seq = s.client.work_item(KEY).await.unwrap().item.card.unwrap().seq;
+    s.answer(KEY, "approve").await;
+    s.settles(KEY, "examine").await;
+    let late = [vec!["e".into(), seq.to_string()]];
+    s.client
+        .publish(KEY, KIND_ANSWER, "reject", &late, None)
+        .await
+        .unwrap();
+    for _ in 0..100 {
+        let log = s.client.work_item(KEY).await.unwrap().log;
+        if log.iter().any(|e| e.kind == "late_answer") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(s.observe(KEY, 42, true));
+    assert_facts(
+        &s.delivery(KEY).await,
+        json!({"owner_answers":1,"automatic_retries":1,"first_pass":true,"tokens":null}),
+    );
+}
+
+#[tokio::test]
+async fn a_manual_retry_is_not_an_automatic_one() {
+    let mut s = Stand::new(SessionMode::PerStage, GITHUB, true).await;
+    let mut work = s.take(KEY, "1").await;
+    for _ in 0..2 {
+        s.receipt(&work, "a", None, 1).await;
+        work = s.work().await;
+    }
+    s.receipt(&work, "a", None, 1).await;
+    assert_eq!(s.delivery(KEY).await["automatic_retries"], 2);
+    s.client.retry_work_item(KEY).await.unwrap();
+    s.work().await;
+    assert_eq!(s.delivery(KEY).await["automatic_retries"], 2);
+}
+
+#[tokio::test]
+async fn a_team_hub_says_that_it_cannot_observe_merges() {
+    let mut s = Stand::new(SessionMode::Single, GITHUB, false).await;
+    s.walk_single(KEY, "1").await;
+    assert!(!s.observe(KEY, 42, true));
+    assert_facts(
+        &s.delivery(KEY).await,
+        json!({"merged_at":null,"first_pass":null,"first_pass_gap":"merge_not_observable"}),
+    );
+}
+
+#[tokio::test]
+async fn an_older_hub_does_not_look_like_a_hub_without_deliveries() {
+    let older: berth_hub::FactoryView =
+        serde_json::from_value(json!({"items":[],"roles":[],"outliers":[]})).unwrap();
+    assert!(json!(older).get("deliveries").is_none());
+}
+
+#[tokio::test]
+async fn a_period_of_mixed_deliveries_reads_the_same_twice() {
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    s.walk_single("org/app#1", "1").await;
+    assert!(s.observe("org/app#1", 41, true));
+    let work = s.walk_single("org/app#2", "1").await;
+    s.role(&work, "jig:planner", RolePhase::Started, None).await;
+    s.role(&work, "jig:planner", RolePhase::Ended, Some(planned()))
+        .await;
+    assert!(s.observe("org/app#2", 42, true));
+    let work = s.take("org/app#3", "1").await;
+    s.receipt(&work, "lead-3", None, 1).await;
+    s.role(&work, "jig:triage", RolePhase::Ended, None).await;
+    assert!(s.observe("org/app#3", 43, true));
+    s.walk_single("org/app#4", "1").await;
+    s.walk_single("org/app#5", "1").await;
+    assert!(s.observe("org/app#5", 45, true));
+    let month = 30 * 24 * 60 * 60 * 1000i64;
+    s.sql(&format!(
+        "UPDATE work_item_log SET at=at-{month}, detail=CASE kind WHEN 'forge_merged'
+           THEN json_set(detail,'$.merged_at',json_extract(detail,'$.merged_at')-{month})
+           ELSE detail END WHERE key='org/app#5'"
+    ));
+    let view = s.view().await;
+    println!("SAMPLE {view}");
+    let keys: Vec<&str> = view["deliveries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys.last(), Some(&"org/app#5"));
+    assert_eq!(keys.len(), 5);
+    assert_eq!(s.view().await, view);
+}

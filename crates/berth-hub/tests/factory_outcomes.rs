@@ -7,6 +7,8 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::time::Duration;
 
+mod deliveries;
+
 const KEY: &str = "org/app#4";
 const MACHINE: &str = "mc-annbox00001";
 
