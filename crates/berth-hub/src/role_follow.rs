@@ -50,6 +50,7 @@ struct Previous {
     status: Option<String>,
     stage_state: Option<String>,
     superseded: bool,
+    left_stage: bool,
 }
 
 fn previous(
@@ -62,8 +63,14 @@ fn previous(
         .query_row(
             "SELECT n, kind, json_extract(detail,'$.status'),
                 json_extract(detail,'$.stage_state'),
-                EXISTS(SELECT 1 FROM work_item_log next WHERE next.key = l.key AND next.n > l.n
-                       AND next.kind IN ('role_started','role_ended'))
+                CASE WHEN ?4 IS NULL THEN EXISTS(
+                    SELECT 1 FROM work_item_log next WHERE next.key = l.key AND next.n > l.n
+                      AND next.kind IN ('role_started','role_ended'))
+                ELSE 0 END,
+                COALESCE(json_extract(detail,'$.left_stage'), 0) OR EXISTS(
+                    SELECT 1 FROM work_item_log m WHERE m.key = l.key AND m.n > l.n
+                      AND m.kind IN ('created','moved') AND (l.kind = 'role_ended'
+                          OR m.to_state IS NOT json_extract(l.detail,'$.stage_state')))
          FROM work_item_log l WHERE key = ?1 AND run = ?2 AND kind IN ('role_started','role_ended')
            AND json_extract(detail,'$.work') = ?3 AND json_extract(detail,'$.subagent') IS ?4
            AND json_extract(detail,'$.role') = ?5 ORDER BY n DESC LIMIT 1",
@@ -81,6 +88,7 @@ fn previous(
                     status: r.get(2)?,
                     stage_state: r.get(3)?,
                     superseded: r.get(4)?,
+                    left_stage: r.get(5)?,
                 })
             },
         )
@@ -151,7 +159,7 @@ fn apply(db: &Connection, followed: &Followed, event: &Observation) -> Result<Op
     let replaces = match (&previous, signal.phase) {
         (Some(_), RolePhase::Started) if subagent.is_some() => return Ok(None),
         (Some(last), RolePhase::Ended) if last.ended => {
-            if !last.superseded && last.status.is_none() && status.is_some() {
+            if last.status.is_none() && status.is_some() {
                 Some(last.n)
             } else if subagent.is_some()
                 || (!last.superseded && (status.is_none() || last.status.as_deref() == status))
@@ -163,17 +171,19 @@ fn apply(db: &Connection, followed: &Followed, event: &Observation) -> Result<Op
         }
         _ => None,
     };
-    let started = previous
+    let origin = previous
         .as_ref()
-        .filter(|last| !last.ended && signal.phase == RolePhase::Ended);
-    let stage_state = started
-        .and_then(|last| last.stage_state.as_deref())
-        .or_else(|| {
-            follow
-                .states
-                .contains(&current)
-                .then(|| follow.started(&signal.role, &current).unwrap_or(&current))
-        });
+        .filter(|last| signal.phase == RolePhase::Ended && (!last.ended || replaces.is_some()));
+    let stage_state = match origin {
+        Some(last) => last.stage_state.as_deref(),
+        None => follow
+            .states
+            .contains(&current)
+            .then(|| follow.started(&signal.role, &current).unwrap_or(&current)),
+    };
+    let left_stage = origin.is_some_and(|last| {
+        last.left_stage || (!last.ended && stage_state != Some(current.as_str()))
+    });
     let outcome = match (&signal.phase, &signal.report, status) {
         (RolePhase::Started, ..) => "started",
         (_, None, _) => "missing",
@@ -186,9 +196,10 @@ fn apply(db: &Connection, followed: &Followed, event: &Observation) -> Result<Op
         kind,
         Some(run),
         json!({ "role": signal.role, "status": status, "work": signal.work, "machine": machine,
-            "subagent": subagent, "stage_state": stage_state, "outcome": outcome, "replaces": replaces }),
+            "subagent": subagent, "stage_state": stage_state, "outcome": outcome,
+            "replaces": replaces, "left_stage": left_stage }),
     )?;
-    if started.is_some() && stage_state != Some(current.as_str()) {
+    if left_stage || (signal.phase == RolePhase::Ended && status.is_none()) {
         return Ok(None);
     }
     let to = match (signal.phase, &signal.report) {

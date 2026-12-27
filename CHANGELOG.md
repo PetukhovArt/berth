@@ -10,7 +10,7 @@
 - Changed the Appearance `ui.mobile_gradient` setting (`soft`, `vivid`, `off`) to Background gradient and enabled it behind desktop chats and workspace panes over the active theme (keeping the sidebar and title bar solid).
 - Changed the New Session dialog to center vertically, the Providers Add button to sit in the panel header, and FocusSidebar to show the active session view heading in the toolbar.
 - Fixed Reviews repeating a lost connection error under every project on phones. Reviews now refreshes on reconnect.
-- Fixed missing single-session role runs and failed stage attempts in the Factory panel and dashboard copy.
+- Fixed missing single-session role runs and failed stage attempts in Factory. Late reports keep their original stage, and invalid reports cannot advance a Work Item.
 - Fixed inflated Claude token totals when several transcript entries repeat usage for the same message.
 - Fixed the missing End session action in the session list menu.
 - Fixed chat text fading and shifting when the jump button appears on phones and reduced the space above the composer.

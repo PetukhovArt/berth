@@ -83,21 +83,23 @@ fn agy_tool_roles(scope: &str, event: &str, payload: &Value) -> Vec<Seen> {
     let tool = payload["toolCall"]["name"].as_str();
     let args = &payload["toolCall"]["args"];
     match (event, tool) {
-        ("PreToolUse", Some(AGY_SPAWN)) => agy_spawned_roles(args)
-            .iter()
-            .map(|role| started(role))
-            .collect(),
         ("PostToolUse", Some(AGY_SPAWN)) => {
             let result = payload["result"].as_str().unwrap_or_default();
             let children = result
                 .split("\"conversationId\"")
                 .skip(1)
-                .filter_map(|rest| rest.split('"').nth(1).map(str::to_owned));
+                .map(|rest| rest.split('"').nth(1));
             let mut known = agy_child_roles().lock().unwrap();
-            for (child, role) in children.zip(agy_spawned_roles(args)) {
-                known.insert(child_id(scope, &child), role);
-            }
-            Vec::new()
+            children
+                .zip(agy_spawned_roles(args))
+                .filter_map(|(child, role)| {
+                    let id = child_id(scope, child.filter(|s| !s.trim().is_empty())?);
+                    let mut seen = started(&role);
+                    known.insert(id.clone(), role);
+                    seen.subagent = Some(id);
+                    Some(seen)
+                })
+                .collect()
         }
         ("PreToolUse", Some(AGY_REPLY)) => {
             let Some(child) = text(payload, &["conversationId"]) else {

@@ -475,7 +475,11 @@ available, its ID and placement (`work`). For a per-stage role, `agent` identifi
 `stage` identifies the stage. For a single session, `parent_agent` identifies the coordinator and
 `stage_state` is the state assigned to the role by the installed rule. A state's name can differ
 from the stage ID. `subagent` is an opaque identifier scoped to the placement. Repeated signals
-with that identifier count once. With older clients or hooks that omit it, separate starts help
+with that identifier count once. A later valid report replaces a missing or invalid report
+for the same child, even if another child has reported in between. The attempt keeps its
+original stage and number. A report without a recognized status or one that arrives after
+the Work Item has left the stage cannot move it. Antigravity identifies a child when the
+spawn result supplies its conversation ID. With older clients or hooks that omit an ID, separate starts help
 distinguish retries, but a delayed replay can be indistinguishable from another attempt.
 `attempt` numbers observed completions from 1 within each Work Item, run, role and stage or state.
 
