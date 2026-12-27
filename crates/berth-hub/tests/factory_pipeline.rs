@@ -1105,6 +1105,26 @@ async fn factory_mixed_child_ids_correct_one_attempt_across_restart() {
 }
 
 #[tokio::test]
+async fn factory_mixed_child_ids_count_a_repeated_missing_stop_once() {
+    use berth_hub::RolePhase::*;
+    let dir = tempfile::tempdir().unwrap();
+    let (f, work) = single_session(dir.path(), "closed").await;
+    let id = "c".repeat(32);
+    let missing = triage(&work, Ended, None);
+    f.ann
+        .role_signal(&triage(&work, Started, None))
+        .await
+        .unwrap();
+    f.ann.role_signal(&missing).await.unwrap();
+    f.ann.subagent_signal(&missing, Some(&id)).await.unwrap();
+    assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 1);
+    let valid = triage(&work, Ended, Some(json!({"status":"done","exit":"spec"})));
+    f.ann.subagent_signal(&valid, Some(&id)).await.unwrap();
+    assert_eq!(f.ann.work_item(KEY).await.unwrap().item.state, "spec");
+    assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 1);
+}
+
+#[tokio::test]
 async fn factory_anonymous_retry_after_a_lost_stop_still_advances() {
     use berth_hub::RolePhase::*;
     let dir = tempfile::tempdir().unwrap();
