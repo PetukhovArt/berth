@@ -243,10 +243,14 @@ mod tests {
         let spawn = json!({"toolCall":{"name":AGY_SPAWN,"args":{"TypeName":"role"}},
                           "result":r#"{"conversationId":"child"}"#});
         let reply = json!({"toolCall":{"name":AGY_REPLY},"conversationId":"child"});
-        roles_in_hook("hub-a", "PostToolUse", &spawn);
+        let mut starts = roles_in_hook("hub-a", "PreToolUse", &spawn);
+        starts.extend(roles_in_hook("hub-a", "PostToolUse", &spawn));
+        assert_eq!(starts.len(), 1);
+        assert_eq!(starts[0].phase, RolePhase::Started);
         assert!(roles_in_hook("hub-b", "PreToolUse", &reply).is_empty());
         let seen = roles_in_hook("hub-a", "PreToolUse", &reply);
         assert_eq!(seen[0].subagent, Some(child_id("hub-a", "child")));
+        assert_eq!(starts[0].subagent, seen[0].subagent);
         assert_eq!(seen[0].role, "role");
     }
 }
