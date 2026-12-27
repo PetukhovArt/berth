@@ -13,6 +13,7 @@
 - Changed Factory to share one graph across Live, Edit and Simulate, with collapsible details on phones.
 - Changed the Appearance `ui.mobile_gradient` setting (`soft`, `vivid`, `off`) to Background gradient and enabled it behind desktop chats and workspace panes over the active theme (keeping the sidebar and title bar solid).
 - Changed the New Session dialog to center vertically, the Providers Add button to sit in the panel header, and FocusSidebar to show the active session view heading in the toolbar.
+- Fixed the session inspector showing missing token counts as zero, prompting for rates on partial usage and claiming unconfirmed Hub delivery. API cost estimates now appear separately from usage limits.
 - Fixed missing file and line counts on the Changes button in the phone session menu.
 - Fixed Reviews repeating a lost connection error under every project on phones. Reviews now refreshes on reconnect.
 - Fixed inflated Claude token totals when several transcript entries repeat usage for the same message.
