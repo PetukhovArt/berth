@@ -1,0 +1,73 @@
+name: Unix usage and factory tests
+
+on:
+  push:
+    branches: [main]
+    paths: &accounting
+      - .github/workflows/usage-unix.yml
+      - crates/berth-core/src/model_access/**
+      - crates/berth-daemon/src/usage.rs
+      - crates/berth-daemon/src/usage/**
+      - crates/berth-daemon/src/usage_store.rs
+      - crates/berth-daemon/src/sampler.rs
+      - crates/berth-daemon/src/model_access/**
+      - crates/berth-daemon/src/factory_roles.rs
+      - crates/berth-daemon/src/role_spent.rs
+      - crates/berth-hub/src/models.rs
+      - crates/berth-hub/src/models/**
+      - crates/berth-hub/src/factory.rs
+      - crates/berth-hub/src/role_follow.rs
+      - crates/berth-hub/src/rules/role.rs
+      - crates/berth-hub/src/work_items.rs
+      - crates/berth-hub/tests/models.rs
+      - crates/berth-hub/tests/factory_pipeline.rs
+      - crates/berth-hub/tests/role_runs.rs
+  pull_request:
+    branches: [main]
+    paths: *accounting
+
+permissions:
+  contents: read
+
+jobs:
+  accounting:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Check usage and factory accounting
+        shell: bash
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          BERTH_RUNTIME_DIR: ${{ runner.temp }}/berth-run
+          BERTH_DATA_DIR: ${{ runner.temp }}/berth-data
+          BERTH_AGENT_CMD: /bin/cat
+        run: |
+          set -euo pipefail
+          (umask 077 && mkdir "$BERTH_RUNTIME_DIR" "$BERTH_DATA_DIR")
+          check_tests() {
+            cargo test --locked "$@" | tee "$RUNNER_TEMP/usage-tests.log"
+            grep -Eq '^test result: ok\. [1-9][0-9]* passed;' "$RUNNER_TEMP/usage-tests.log" || {
+              echo "::error::No tests passed for $*"
+              exit 1
+            }
+          }
+          check_tests -p berth-daemon --lib usage::tests::
+          check_tests -p berth-daemon --lib usage::native_tests::
+          check_tests -p berth-daemon --lib usage_store::
+          check_tests -p berth-daemon --lib model_access::delivery::
+          check_tests -p berth-daemon --lib model_access::ownership::
+          check_tests -p berth-daemon --lib model_access::report::
+          check_tests -p berth-daemon --lib factory_roles::
+          check_tests -p berth-hub --lib factory::
+          check_tests -p berth-hub --test models usage_events::
+          check_tests -p berth-hub --test models a_repeated_usage_report
+          check_tests -p berth-hub --test factory_pipeline factory_
+          check_tests -p berth-hub --test role_runs factory_counts_
