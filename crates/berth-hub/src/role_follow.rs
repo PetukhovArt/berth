@@ -86,13 +86,24 @@ fn apply(db: &Connection, followed: &Followed, signal: &RoleSignal) -> Result<Op
         return Ok(None);
     };
     let to = match (signal.phase, &signal.report) {
-        (RolePhase::Started, _) => follow.started(&signal.role, &current),
+        (RolePhase::Started, _) => follow.started(&signal.role, &current).map(|to| (to, None)),
         (RolePhase::Ended, Some(report)) => follow.reported(&signal.role, &current, report),
         (RolePhase::Ended, None) => None,
     };
-    let Some(to) = to else {
+    let Some((to, rounds)) = to else {
         return Ok(None);
     };
+    if let Some(limit) = rounds {
+        let moves: u32 = db.query_row(
+            "SELECT COUNT(*) FROM work_item_log
+             WHERE key = ?1 AND kind = ?2 AND from_state = ?3 AND to_state = ?4",
+            params![work_item, work_items::MOVED, current, to],
+            |row| row.get(0),
+        )?;
+        if moves >= limit {
+            return Ok(None);
+        }
+    }
     work_items::transition(db, work_item, &current, to, run)?.map_err(anyhow::Error::msg)?;
     Ok(Some(to.to_owned()))
 }

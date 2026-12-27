@@ -523,6 +523,50 @@ fn compiled_first_path() -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn role_reports_stop_at_the_installed_round_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut source =
+        blueprint::read(include_str!("fixtures/first-path.blueprint.json"), None).unwrap();
+    let exit = source.blueprint.stages[1].exits.last_mut().unwrap();
+    exit.to = Some("triage".into());
+    exit.rounds = Some(1);
+    let mut runner = blueprint::Runner::new("berth");
+    runner.session = Some(blueprint::SessionMode::Single);
+    let rules = source
+        .compile(&runner)
+        .unwrap()
+        .iter()
+        .map(|r| json!(r))
+        .collect();
+    let mut f = Factory::with_rules(dir.path(), rules).await;
+    let payload = json!({"workspace":"default","issue":{"key":KEY}});
+    f.ann
+        .rule_inbound(&event("tracker.issue_taken", 1, payload))
+        .await
+        .unwrap();
+    let work = f.next().await.id;
+    for (role, moved) in [
+        ("jig:triage", Some("spec")),
+        ("jig:planner", Some("triage")),
+        ("jig:triage", Some("spec")),
+        ("jig:planner", None),
+    ] {
+        let reply = f
+            .ann
+            .role_signal(&berth_hub::RoleSignal {
+                work: work.clone(),
+                role: role.into(),
+                phase: berth_hub::RolePhase::Ended,
+                report: Some(json!({"exit":"spec","status":"done"})),
+            })
+            .await
+            .unwrap();
+        assert_eq!(reply["moved"].as_str(), moved);
+    }
+    assert_eq!(f.ann.work_item(KEY).await.unwrap().item.state, "spec");
+}
+
+#[tokio::test]
 async fn role_reports_follow_the_installed_version_that_started_each_ticket() {
     let dir = tempfile::tempdir().unwrap();
     let mut f = Factory::with_rules(dir.path(), Vec::new()).await;

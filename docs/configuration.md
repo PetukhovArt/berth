@@ -409,6 +409,26 @@ The daemon remembers the last mention it fetched, so mentions made while it was 
 it starts again. Mentions and promoted messages still waiting for a busy Agent are kept in the
 daemon's database too: a restart delivers them once the Agent is idle, and never twice.
 
+## Editing a Factory Blueprint
+
+Open **Settings > Factory > Configure** or **Configure** in Live flow.
+The canvas starts with the installed revision. If its local snapshot is missing,
+select a replacement Blueprint in **Project** before applying changes.
+
+Select a step to edit its role, inputs, report and transitions. Use **+ Step**
+to add an agent, an approval gate or an end state. Connect a new step by changing
+the preceding transition's target, then add its own transition. The first matching
+transition wins. Select a return arrow to set the maximum number of iterations
+before the coordinator asks you. A loop between agents needs a limit or a human gate.
+
+In a single session, the coordinator receives the graph and any requested agent,
+model and effort for each step. If it cannot delegate to that target, its instructions
+require it to ask you. This choice applies to the project and leaves global routing alone.
+
+Choose **Save and apply** to install a revision for new tickets. Existing Work Items keep
+their revision. **Cancel** discards your edits. To reuse an earlier revision,
+choose its snapshot in **Project** and apply it.
+
 ## Router rules
 
 `router.toml`, beside `config.json`, says what berth suggests when an Agent hits a provider error

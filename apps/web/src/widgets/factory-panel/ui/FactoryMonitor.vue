@@ -28,7 +28,29 @@ watch(() => project.value?.profile, (profile) => {
   if (profile) lite.value = profile === 'lite';
 }, { immediate: true });
 
-const visibleRoles = computed(() => roles.value.filter(role => role.state.startsWith('lite_') === (hasLite.value && lite.value)));
+const blueprint = computed(() => blueprints.value.find(bp => bp.revision === entry.value?.source.revision)?.blueprint);
+const stateName = (id: string) => id.replace(/[^A-Za-z0-9]/gu, '_').toLowerCase();
+const visibleRoles = computed(() => {
+  if (!hasLite.value) return roles.value;
+  const paths = new Map(roles.value.map(role => [role.state, role.exits?.flatMap(exit => exit.to ?? []) ?? []]));
+  for (const gate of blueprint.value?.gates ?? []) {
+    paths.set(stateName(gate.state), [stateName(gate.approve), stateName(gate.reject)]);
+  }
+  function reachable(start: string) {
+    const seen = new Set([start]);
+    for (const id of seen) {
+      for (const next of paths.get(id) ?? []) seen.add(next);
+    }
+    return seen;
+  }
+  const first = blueprint.value?.events.find(event => event.on === 'ticket.taken')?.to ?? 'triage';
+  const litePath = reachable(stateName(first === 'triage' ? 'lite-plan' : first));
+  const fullPath = reachable('triage');
+  return roles.value.filter(({ state }) => {
+    if (litePath.has(state) || fullPath.has(state)) return (lite.value ? litePath : fullPath).has(state);
+    return state.startsWith('lite_') === lite.value;
+  });
+});
 const items = computed(() => {
   const tracker = entry.value?.source.tracker;
   if (!tracker) return [];
@@ -69,7 +91,9 @@ function formatEntry(target: ChainEntry): string {
   return [target.kind, target.model, target.effort].filter(Boolean).join(' · ');
 }
 
-function effectiveRouteFor(stageId: string, roleName?: string): { label: string; source: 'stage' | 'role' | 'router' | 'coordinator' | 'external' } {
+function effectiveRouteFor(stageId: string, roleName?: string): { label: string; source: 'stage' | 'role' | 'router' | 'coordinator' | 'external' | 'blueprint' } {
+  const agent = blueprint.value?.stages.find(stage => stage.state && stateName(stage.state) === stageId)?.['x-berth']?.agent;
+  if (agent) return { label: [agent.harness, agent.model, agent.effort].filter(Boolean).join(' · '), source: 'blueprint' };
   const draft = routerDraft.value;
   if (isPreReviewStage(stageId) && draft?.preReviewExecutor === 'external') {
     return { label: draft.externalReviewer.label || t('factory.preview.external'), source: 'external' };
@@ -137,7 +161,7 @@ onScopeDispose(() => { unsubscribe(); clearTimeout(timer); });
 const graph = computed(() => {
   const stages = visibleRoles.value;
   const paths = stages.flatMap(stage => (stage.exits ?? []).flatMap(exit => exit.to
-    ? [{ source: stage.state, target: exit.to, condition: exit.when?.in?.join(' / ') ?? '' }]
+    ? [{ source: stage.state, target: exit.to, condition: [exit.when?.in?.join(' / '), exit.rounds && '×' + exit.rounds].filter(Boolean).join(' ') }]
     : []));
   const states = new Set(stages.map(stage => stage.state));
   for (const path of paths) states.add(path.target);
@@ -311,7 +335,7 @@ function openRouterSettings() {
               <div v-if="selectedStage.route" class="current-route">
                 <span>{{ t('factory.control.effectiveRoute') }}</span>
                 <strong>{{ selectedStage.route.label }}</strong>
-                <small>{{ t(`factory.control.routeSource_${selectedStage.route.source}`) }}</small>
+                <small>{{ selectedStage.route.source === 'blueprint' ? t('factory.preview.blueprint') : t(`factory.control.routeSource_${selectedStage.route.source}`) }}</small>
               </div>
 
               <label v-if="selectedStage.isPreReview" class="vr-form-field">

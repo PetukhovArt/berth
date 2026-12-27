@@ -18,6 +18,8 @@ pub struct FollowedRole {
     pub role: String,
     pub state: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_gates: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exits: Vec<FollowedExit>,
 }
 
@@ -31,6 +33,8 @@ pub struct FollowedExit {
     pub when: Option<FollowedWhen>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rounds: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -46,7 +50,15 @@ impl FollowRoles {
         if !self.states.iter().any(|s| s == current) {
             return None;
         }
-        self.roles.iter().find(|r| r.role == role)
+        self.roles
+            .iter()
+            .filter(|r| r.role == role)
+            .min_by_key(|r| {
+                (
+                    r.state != current,
+                    !r.from_gates.iter().any(|gate| gate == current),
+                )
+            })
     }
 
     pub fn started(&self, role: &str, current: &str) -> Option<&str> {
@@ -54,13 +66,21 @@ impl FollowRoles {
         (to != current).then_some(to)
     }
 
-    pub fn reported(&self, role: &str, current: &str, report: &Value) -> Option<&str> {
+    pub fn reported(
+        &self,
+        role: &str,
+        current: &str,
+        report: &Value,
+    ) -> Option<(&str, Option<u32>)> {
         let exit = self
             .role(role, current)?
             .exits
             .iter()
             .find(|exit| exit.when.as_ref().is_none_or(|when| when.holds(report)))?;
-        exit.to.as_deref().filter(|to| *to != current)
+        exit.to
+            .as_deref()
+            .filter(|to| *to != current)
+            .map(|to| (to, exit.rounds))
     }
 }
 

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use berth_core::blueprint::{self, Coordinator, ProjectBinding};
+use berth_core::blueprint::{self, Blueprint, Coordinator, ProjectBinding};
 use berth_core::git_remote::GitRemote;
 use berth_core::platform::NoWindow;
 use berth_core::rules::{Rule, SourceSpec};
@@ -20,6 +20,8 @@ pub struct DiscoveredBlueprint {
     pub name: String,
     pub profile: String,
     pub snapshot: bool,
+    pub revision: Option<String>,
+    pub blueprint: Blueprint,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,6 +44,7 @@ pub struct FactoryProjectInput {
     pub mirror_comments: bool,
     pub profile: String,
     pub blueprint_path: Option<String>,
+    pub blueprint: Option<Blueprint>,
     pub harness: String,
     pub model: Option<String>,
     pub effort: Option<String>,
@@ -65,7 +68,7 @@ fn non_empty(value: Option<String>) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
-fn read_blueprint_text(path: &Path) -> Result<(String, bool), String> {
+fn read_blueprint(path: &Path) -> Result<(blueprint::Source, Option<String>), String> {
     let raw = std::fs::read_to_string(path).map_err(|error| {
         crate::host_text!(
             "factoryBlueprintRead",
@@ -73,17 +76,32 @@ fn read_blueprint_text(path: &Path) -> Result<(String, bool), String> {
             reason = error.to_string()
         )
     })?;
-    if let Ok(parsed) = serde_json::from_str::<Value>(&raw) {
-        if let Some(inner) = parsed.get("blueprint").and_then(Value::as_str) {
-            return Ok((inner.to_owned(), true));
-        }
-    }
-    Ok((raw, false))
+    let parsed = serde_json::from_str::<Value>(&raw).unwrap_or_default();
+    let base = parsed["blueprint"].as_str();
+    let source = decode_blueprint(base.unwrap_or(&raw), parsed["override"].as_str())?;
+    let revision = base.and_then(|_| {
+        let revision = path.file_stem()?.to_str()?;
+        let scope = &parsed["rules"][0]["trigger"]["source"]["blueprint"];
+        (revision.len() == 64
+            && revision.bytes().all(|c| c.is_ascii_hexdigit())
+            && scope["revision"] == revision)
+            .then(|| revision.to_owned())
+    });
+    Ok((source, revision))
+}
+
+fn decode_blueprint(text: &str, overlay: Option<&str>) -> Result<blueprint::Source, String> {
+    blueprint::read(text, overlay).map_err(|problems| {
+        let detail = problems
+            .first()
+            .map(|p| p.diagnostic.to_string())
+            .unwrap_or_default();
+        crate::host_text!("factoryBlueprintInvalid", reason = detail)
+    })
 }
 
 fn blueprint_meta(path: &Path) -> Option<DiscoveredBlueprint> {
-    let (text, snapshot) = read_blueprint_text(path).ok()?;
-    let source = blueprint::read(&text, None).ok()?;
+    let (source, revision) = read_blueprint(path).ok()?;
     let profile = if source.blueprint.states.iter().any(|s| s.id == "lite-plan") {
         "lite"
     } else {
@@ -91,9 +109,11 @@ fn blueprint_meta(path: &Path) -> Option<DiscoveredBlueprint> {
     };
     Some(DiscoveredBlueprint {
         path: path.to_string_lossy().into_owned(),
-        name: source.blueprint.name,
+        name: source.blueprint.name.clone(),
         profile: profile.to_owned(),
-        snapshot,
+        snapshot: revision.is_some(),
+        revision,
+        blueprint: source.blueprint,
     })
 }
 
@@ -278,9 +298,13 @@ fn compile_project(input: FactoryProjectInput) -> Result<CompiledFactoryProject,
     } else {
         "full"
     };
-    let blueprint_path = match non_empty(input.blueprint_path) {
-        Some(path) => PathBuf::from(path),
-        None => {
+    let (source, blueprint_path) = if let Some(blueprint) = input.blueprint {
+        let text = serde_json::to_string(&blueprint).map_err(|error| error.to_string())?;
+        (decode_blueprint(&text, None)?, None)
+    } else {
+        let path = if let Some(path) = non_empty(input.blueprint_path) {
+            PathBuf::from(path)
+        } else {
             let discovered = discover_blueprints();
             let chosen = discovered
                 .iter()
@@ -289,9 +313,9 @@ fn compile_project(input: FactoryProjectInput) -> Result<CompiledFactoryProject,
                 .or_else(|| discovered.first())
                 .ok_or_else(|| crate::host_text!("factoryBlueprintMissing"))?;
             PathBuf::from(&chosen.path)
-        }
+        };
+        (read_blueprint(&path)?.0, Some(path))
     };
-    let (blueprint_text, _) = read_blueprint_text(&blueprint_path)?;
     let harness = non_empty(Some(input.harness)).unwrap_or_else(|| "codex".to_owned());
     let base = if input.team_review {
         non_empty(input.base)
@@ -317,13 +341,6 @@ fn compile_project(input: FactoryProjectInput) -> Result<CompiledFactoryProject,
     let runner = project_binding
         .runner(None)
         .map_err(|reason| crate::host_text!("factoryInvalidBinding", reason = reason))?;
-    let source = blueprint::read(&blueprint_text, None).map_err(|problems| {
-        let detail = problems
-            .first()
-            .map(|p| p.diagnostic.to_string())
-            .unwrap_or_default();
-        crate::host_text!("factoryBlueprintInvalid", reason = detail)
-    })?;
     let problems = source.check(None);
     if !problems.is_empty() {
         let detail = problems[0].diagnostic.to_string();
@@ -361,6 +378,8 @@ fn compile_project(input: FactoryProjectInput) -> Result<CompiledFactoryProject,
         .map_err(|error| crate::host_text!("factoryBlueprintWrite", reason = error.to_string()))?;
     let snapshot_path = dir.join(format!("{revision}.json"));
     if !snapshot_path.exists() {
+        let blueprint_text =
+            serde_json::to_string(&source.blueprint).map_err(|error| error.to_string())?;
         let snapshot = json!({
             "blueprint": blueprint_text,
             "override": Value::Null,
@@ -398,6 +417,9 @@ fn compile_project(input: FactoryProjectInput) -> Result<CompiledFactoryProject,
         rules,
         intake_rule_name,
         revision,
-        blueprint_path: blueprint_path.to_string_lossy().into_owned(),
+        blueprint_path: blueprint_path
+            .unwrap_or(snapshot_path)
+            .to_string_lossy()
+            .into_owned(),
     })
 }

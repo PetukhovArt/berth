@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue';
+import { computed, reactive, shallowRef, watch } from 'vue';
 import { LaunchModelEffortPicker } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { VCheckbox, VDialog, VInputText, VMessage, VSelect } from '../../../shared/ui/kit';
 import { formatTrackerRef, formatTrackerSpec, type DiscoveredBlueprint, type FactoryProjectConfig, type FactoryRow } from '../model/intake';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
+import BlueprintEditor from './BlueprintEditor.vue';
+import { graphProblem } from '../model/blueprintGraph';
 
 const props = defineProps<{
   visible: boolean;
@@ -30,6 +32,7 @@ const availableOptions = computed(() => props.availableRows.map(row => ({
 })));
 
 const form = reactive<FactoryProjectConfig>({
+  projectVersion: '',
   tracker: '',
   forge: '',
   label: 'factory-inbox',
@@ -56,31 +59,82 @@ const harnessOptions = [
   { label: 'Grok', value: 'grok' },
 ];
 
-const blueprintOptions = computed(() => [
-  { label: t('factory.control.blueprintAuto'), value: '' },
-  ...props.blueprints.map(bp => ({
-    label: `${bp.name} (${bp.profile})${bp.snapshot ? ' · snapshot' : ''}`,
-    value: bp.path,
-  })),
-]);
+const blueprintOptions = computed(() => props.blueprints.map(bp => ({
+  label: [bp.name, bp.profile, bp.revision?.slice(0, 8)].filter(Boolean).join(' · '),
+  value: bp.path,
+})));
+const baseline = shallowRef<FactoryProjectConfig>();
+const problem = computed(() => form.blueprint ? graphProblem(form.blueprint) : t('factory.editor.missing'));
+const orphan = computed(() => {
+  const graph = form.blueprint;
+  if (!graph || !baseline.value) return;
+  const targets = new Set(baseline.value.blueprint?.states.map(state => state.id));
+  for (const stage of graph.stages) {
+    for (const exit of stage.exits) if (exit.to && exit.to !== stage.state) targets.add(exit.to);
+  }
+  for (const gate of graph.gates) {
+    if (gate.approve !== gate.state) targets.add(gate.approve);
+    if (gate.reject !== gate.state) targets.add(gate.reject);
+  }
+  for (const event of graph.events) if (event.to) targets.add(event.to);
+  return graph.states.find(state => !targets.has(state.id) && state.id !== 'lite-plan');
+});
+const changes = computed(() => {
+  const before = baseline.value;
+  if (!before) return [];
+  const names = new Set<string>();
+  const old = before.blueprint;
+  const next = form.blueprint;
+  if (JSON.stringify({ ...before, blueprint: null }) !== JSON.stringify({ ...form, blueprint: null })) names.add(t('factory.preview.projects'));
+  if (JSON.stringify(old?.events) !== JSON.stringify(next?.events)) names.add(t('factory.editor.events'));
+  for (const key of ['states', 'stages', 'gates'] as const) {
+    const previous = new Map(old?.[key].map(item => ['id' in item ? item.id : item.state, JSON.stringify(item)]));
+    for (const item of next?.[key] ?? []) {
+      const id = 'id' in item ? item.id : item.state;
+      if (previous.get(id) !== JSON.stringify(item)) names.add(id);
+      previous.delete(id);
+    }
+    for (const id of previous.keys()) names.add(id);
+  }
+  return [...names];
+});
+
+function copy<T extends FactoryProjectConfig | DiscoveredBlueprint['blueprint']>(value: T): T {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function chooseBlueprint(bp?: DiscoveredBlueprint) {
+  form.blueprintPath = bp?.path ?? '';
+  form.blueprint = bp?.blueprint && copy(bp.blueprint);
+  if (bp) form.profile = bp.profile === 'lite' ? 'lite' : 'full';
+}
+
+function chooseProfile(profile: FactoryProjectConfig['profile']) {
+  form.profile = profile;
+  chooseBlueprint(props.blueprints.find(bp => bp.profile === profile && !bp.snapshot));
+}
 
 const isJira = computed(() => form.tracker.trim().toLowerCase().startsWith('jira:'));
 const showForge = computed(() => isJira.value || Boolean(form.forge.trim()));
 
 function fillForm(row: FactoryRow) {
+  form.projectVersion = row.projectVersion;
   form.tracker = formatTrackerSpec(row.binding) || row.detectedTracker || '';
   const boundForge = formatTrackerRef(row.binding?.forges?.[0]);
   form.forge = boundForge || (form.tracker.toLowerCase().startsWith('jira:') ? row.detectedTracker : '');
   form.label = row.binding?.label ?? 'factory-inbox';
   form.mirrorLabels = row.binding?.mirror?.labels ?? false;
   form.mirrorComments = row.binding?.mirror?.comments ?? false;
+  form.revision = row.entry?.source.revision;
+  if (form.revision) chooseBlueprint(props.blueprints.find(bp => bp.snapshot && bp.revision === form.revision));
+  else chooseProfile(row.profile);
   form.profile = row.profile;
-  form.blueprintPath = '';
   form.harness = row.entry?.coordinator.harness ?? 'codex';
   form.model = row.entry?.coordinator.model ?? '';
   form.effort = row.entry ? row.entry.coordinator.effort ?? '' : 'high';
   form.teamReview = Boolean(row.entry?.coordinator.base);
   form.base = row.entry?.coordinator.base ?? 'develop';
+  baseline.value = copy(form);
 }
 
 watch(() => [props.visible, props.projectId] as const, ([open]) => {
@@ -94,22 +148,27 @@ watch(isJira, (jira) => {
 });
 
 function submit() {
-  if (!props.projectId) return;
-  emit('save', props.projectId, { ...form });
+  if (!props.projectId || !form.blueprint || problem.value || props.busy) return;
+  emit('save', props.projectId, copy(form));
 }
 </script>
 
 <template>
   <VDialog
+    class="factory-dialog"
     :visible="visible"
     modal
     :header="adding ? t('factory.control.addProjectTitle') : (editingRow ? t('factory.control.configureTitle', { name: editingRow.name }) : '')"
-    :style="{ width: 'min(36rem, 96vw)' }"
+    :style="{ width: '100vw', height: '100dvh', maxHeight: '100dvh', borderRadius: 0 }"
+    :content-style="{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }"
+    :closable="!busy"
+    :close-on-escape="!busy"
     :draggable="false"
     data-testid="factory-configure-dialog"
     @update:visible="emit('update:visible', $event)"
   >
-    <form v-if="editingRow" class="config-form" @submit.prevent="submit">
+    <BlueprintEditor v-if="visible && editingRow" :key="editingRow.id" :blueprint="form.blueprint" :profile="form.profile" :inert="busy">
+    <div class="config-form">
       <label v-if="adding" class="vr-form-field">
         <span>{{ t('factory.preview.projects') }}</span>
         <VSelect :model-value="projectId" :options="availableOptions" option-label="label" option-value="value" data-testid="factory-config-project" @update:model-value="emit('update:projectId', $event)" />
@@ -131,12 +190,12 @@ function submit() {
         </label>
         <label class="vr-form-field">
           <span>{{ t('factory.preview.profile') }}</span>
-          <VSelect v-model="form.profile" :options="profileOptions" option-label="label" option-value="value" data-testid="factory-config-profile" />
+          <VSelect :model-value="form.profile" :options="profileOptions" option-label="label" option-value="value" data-testid="factory-config-profile" @update:model-value="chooseProfile" />
         </label>
       </div>
       <label class="vr-form-field">
         <span>{{ t('factory.preview.blueprint') }}</span>
-        <VSelect v-model="form.blueprintPath" :options="blueprintOptions" option-label="label" option-value="value" data-testid="factory-config-blueprint" />
+        <VSelect :model-value="form.blueprintPath" :options="blueprintOptions" option-label="label" option-value="value" data-testid="factory-config-blueprint" @update:model-value="chooseBlueprint(blueprints.find(bp => bp.path === $event))" />
       </label>
       <div class="grid-two">
         <label class="vr-form-field">
@@ -166,17 +225,34 @@ function submit() {
           <span>{{ t('factory.control.mirrorComments') }}</span>
         </label>
       </div>
-      <VMessage v-if="error" severity="error">{{ error }}</VMessage>
-      <DialogActions class="actions" :cancel-label="t('factory.control.cancel')" :confirm-label="t('factory.control.saveApply')" submit focus="none" :busy="busy" :disabled="!form.tracker.trim() || (isJira && !form.forge.trim())" confirm-testid="factory-config-save" @cancel="emit('update:visible', false)" />
-    </form>
+    </div>
+    </BlueprintEditor>
+    <VMessage v-if="problem || error" class="problem" severity="error">{{ problem || error }}</VMessage>
+    <VMessage v-else-if="orphan" class="problem" severity="warn">{{ t('factory.editor.orphan', { name: orphan.id }) }}</VMessage>
+    <DialogActions class="actions" :cancel-label="t('factory.control.cancel')" :confirm-label="t('factory.control.saveApply')" focus="none" :busy="busy" :disabled="!!problem || !editingRow || !form.tracker.trim() || (isJira && !form.forge.trim())" confirm-testid="factory-config-save" @cancel="!busy && emit('update:visible', false)" @confirm="submit">
+      <template v-if="changes.length" #start>
+        <small class="changes">{{ t('factory.preview.draft') }} · {{ changes.join(', ') }}</small>
+      </template>
+    </DialogActions>
   </VDialog>
 </template>
 
 <style scoped>
 .config-form { display: flex; flex-direction: column; gap: var(--vr-space-3); font-size: var(--vr-font-size-sm); }
 .hint { margin: 0; color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); line-height: 1.5; }
-.grid-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--vr-space-3); }
+.grid-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--vr-space-3); }
+.grid-two > *, .config-form > * { min-width: 0; }
+.problem, .changes { max-height: 12dvh; overflow: auto; overflow-wrap: anywhere; color: var(--vr-color-text-muted); }
+.problem { flex: none; }
 .checks { display: flex; flex-direction: column; gap: var(--vr-space-2); }
 .check { display: flex; align-items: center; gap: var(--vr-space-2); cursor: pointer; }
 .actions { padding-top: var(--vr-space-2); }
+@media (pointer: coarse) {
+  :global(.factory-dialog .p-dialog-title) { overflow-wrap: anywhere; min-width: 0; }
+  :global(:root .p-dialog.factory-dialog :is(button, summary, .p-inputtext, .p-select, .p-multiselect)) {
+    box-sizing: border-box;
+    min-height: var(--vr-size-touch);
+  }
+  :global(:root .p-dialog.factory-dialog button.p-button) { min-width: var(--vr-size-touch); }
+}
 </style>

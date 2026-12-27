@@ -3,8 +3,9 @@ import { hasBackend, invoke } from '../../../bridge';
 import { parseCanvases, type CanvasRule } from '../../../entities/rule';
 import { call, describeError, onRulesChanged, useBerth } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
+import type { Blueprint } from './blueprint';
 
-type Role = { state: string; role: string; exits?: { to?: string; when?: { in?: string[] } }[] };
+type Role = { state: string; role: string; exits?: { to?: string; rounds?: number; when?: { in?: string[] } }[] };
 type Coordinator = { project: string; harness?: string; model?: string; effort?: string; base?: string; follow_roles?: { roles: Role[] } };
 type Source = { workspace: string; tracker: string; forge?: string; revision: string };
 type IntakeAst = {
@@ -27,6 +28,8 @@ export type DiscoveredBlueprint = {
   name: string;
   profile: string;
   snapshot: boolean;
+  revision: string | null;
+  blueprint: Blueprint;
 };
 
 type FactorySetupInfo = {
@@ -36,6 +39,7 @@ type FactorySetupInfo = {
 };
 
 export type FactoryProjectConfig = {
+  projectVersion: string;
   tracker: string;
   forge: string;
   label: string;
@@ -43,6 +47,8 @@ export type FactoryProjectConfig = {
   mirrorComments: boolean;
   profile: 'lite' | 'full';
   blueprintPath: string;
+  revision?: string;
+  blueprint?: Blueprint;
   harness: string;
   model: string;
   effort: string;
@@ -51,6 +57,7 @@ export type FactoryProjectConfig = {
 };
 
 export type FactoryRow = {
+  projectVersion: string;
   id: string;
   name: string;
   workspaceId: string;
@@ -171,6 +178,7 @@ export function useIntakes() {
       const profile = (snapshot?.setup.profiles[project.name] ?? (entry?.coordinator.follow_roles?.roles.some(role => role.state === 'lite_plan') ? 'lite' : 'full')) === 'lite' ? 'lite' as const : 'full' as const;
       return {
         id: project.id,
+        projectVersion: JSON.stringify([project.workspace_id, project.name, profile, ownBinding ?? binding]),
         name: project.name,
         workspaceId: project.workspace_id,
         workspace: entities.workspaces.get(workspaceId)?.name ?? workspaceId,
@@ -251,15 +259,17 @@ export function useIntakes() {
 
   async function configureProject(id: string, config: FactoryProjectConfig): Promise<boolean> {
     if (busy.value) return false;
-    const target = rows.value.find(row => row.id === id);
-    if (!target) return false;
-    const wasEnabled = target.enabled;
-    const existingSnapshot = state.value;
-    const oldEntries = existingSnapshot?.entries.filter(entry => entry.coordinator.project === target.name) ?? [];
-    const oldRevisions = new Set(oldEntries.map(entry => entry.source.revision));
-    const oldScopes = new Set(oldEntries.map(entry => `${entry.source.workspace}|${entry.source.tracker}`));
     busy.value = true;
     try {
+      await refresh();
+      const target = rows.value.find(row => row.id === id);
+      const existingSnapshot = state.value;
+      if (!target || !existingSnapshot || target.projectVersion !== config.projectVersion
+        || target.entry?.source.revision !== config.revision || target.problem === t('factory.control.overlap')) {
+        throw new Error(error.value || t('factory.control.changed'));
+      }
+      const bindings = existingSnapshot.bindings.get(target.workspaceId);
+      if (!bindings) throw new Error(t('factory.control.unavailable'));
       const compiled = await invoke<CompiledFactoryProject>('factory_compile_project', {
         input: {
           workspace: target.workspaceId,
@@ -271,6 +281,7 @@ export function useIntakes() {
           mirrorComments: config.mirrorComments,
           profile: config.profile,
           blueprintPath: config.blueprintPath.trim() || null,
+          blueprint: config.blueprint,
           harness: config.harness,
           model: config.model.trim() || null,
           effort: config.effort.trim() || null,
@@ -278,17 +289,27 @@ export function useIntakes() {
           base: config.teamReview ? (config.base.trim() || null) : null,
         },
       });
-      await hub({
-        Tracker: {
-          workspace: target.workspaceId,
-          agent: null,
-          call_json: JSON.stringify({
-            op: 'bind',
-            project: target.name,
-            binding: compiled.trackerBinding,
-          }),
-        },
-      });
+      const previous = bindings.projects?.[target.name] ?? bindings.binding;
+      const next = compiled.trackerBinding;
+      const sameTracker = previous && formatTrackerSpec(previous) === formatTrackerSpec(next);
+      const firstForge = formatTrackerRef(next.forges?.[0]);
+      if (!sameTracker || !target.inFactory || formatTrackerRef(previous.forges?.[0]) !== firstForge
+        || (previous.label ?? 'factory-inbox') !== (next.label ?? 'factory-inbox')
+        || previous.mirror?.labels !== next.mirror?.labels || previous.mirror?.comments !== next.mirror?.comments) {
+        const binding = sameTracker ? {
+          ...previous,
+          label: next.label,
+          mirror: next.mirror,
+          forges: [...next.forges ?? [], ...(previous.forges ?? []).slice(1).filter(ref => formatTrackerRef(ref) !== firstForge)],
+        } : next;
+        await hub({
+          Tracker: {
+            workspace: target.workspaceId,
+            agent: null,
+            call_json: JSON.stringify({ op: 'bind', project: target.name, binding }),
+          },
+        });
+      }
       let intakeRuleId = '';
       for (const rule of compiled.rules) {
         const raw = await hub({ ApplyRule: { rule_json: JSON.stringify(rule), agent: null } });
@@ -297,15 +318,14 @@ export function useIntakes() {
           intakeRuleId = parsed.rule?.id ?? '';
         }
       }
-      if (intakeRuleId && !wasEnabled) {
+      if (intakeRuleId && !target.enabled) {
         await hub({ SetRuleStatus: { hub: 'personal', id: intakeRuleId, enabled: false } });
       }
       const newNames = new Set(compiled.rules.map(rule => rule.name));
-      const stale = (existingSnapshot?.rules ?? []).filter(rule => {
-        if (newNames.has(rule.name)) return false;
-        const scope = ruleBlueprint(rule);
-        if (!scope) return false;
-        return oldRevisions.has(scope.revision) || oldScopes.has(`${scope.workspace}|${scope.tracker}`);
+      const stale = existingSnapshot.rules.filter(rule => {
+        if (!config.revision || newNames.has(rule.name) || ruleBlueprint(rule)?.revision !== config.revision) return false;
+        const on = (rule.ast as IntakeAst).trigger?.on;
+        return on === 'tracker.issue_taken' || on === 'forge.review_requested';
       });
       for (const rule of stale) {
         await hub({ DeleteRule: { id: rule.id } });

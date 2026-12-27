@@ -685,52 +685,32 @@ impl Compiler<'_> {
             .unwrap_or(SessionMode::PerStage)
     }
 
-    fn coordinator_brief(&self) -> String {
+    fn coordinator_brief(&self, start: Option<&str>) -> String {
         let (flow, blueprint) = self
             .blueprint
             .coordinator_assets()
             .unwrap_or(("flows/factory.md", "blueprints/factory.json"));
-        let project =
-            serde_json::to_string(&self.runner.project).expect("a project name serializes as JSON");
+        let project = serde_json::to_string(&self.runner.project)
+            .expect("project name")
+            .replace("{{", r"\u007b\u007b");
+        let installed = serde_json::to_string(self.blueprint)
+            .expect("JSON blueprint")
+            .replace("{{", r"\u007b\u007b");
         let mut lines = vec![
-            format!(
-                "You are the single-session coordinator of the {} for {KEY}.",
-                self.blueprint.name
-            ),
+            format!("You are the single-session coordinator of the installed factory for {KEY}."),
             "One session owns this ticket: delegate every work stage to its role subagent and never spawn extra top-level sessions.".to_owned(),
-            format!("Follow the factory flow (`{flow}`) and blueprint (`{blueprint}`) for stage order, retry limits, and report schemas."),
+            format!("Follow `{flow}` for the pinned profile, required checks and delivery safeguards. The installed Blueprint below supersedes `{blueprint}` and flow defaults for stages, roles, inputs, reports, events, gates and transitions."),
+            "From ticket.taken, follow the first matching exit in order. Count each source-to-target transition. Before exceeding its rounds, or on ask or a human gate, ask the owner here and wait. Honor each stage's x-berth.agent harness, model and effort when delegating. If unavailable, ask the owner before substituting.".to_owned(),
             format!("The configured Berth project name is {project}. Use this exact name for project-scoped factory settings."),
             format!("The ticket: read it with its comments, berth tracker get {KEY}."),
         ];
-        let stage_roles: Vec<String> = self
-            .blueprint
-            .stages
-            .iter()
-            .filter(|s| s.state.is_some())
-            .map(|s| format!("{} ({})", s.id, s.role))
-            .collect();
-        if !stage_roles.is_empty() {
-            lines.push(format!(
-                "Work stages and roles: {}.",
-                stage_roles.join(", ")
-            ));
+        if start == Some("triage") && self.stage("lite-plan").is_some() {
+            lines.push("When pinned to Lite, start at lite-plan instead of triage. Stay in the pinned profile.".to_owned());
         }
         if self.blueprint.stages.iter().any(|s| s.id == "examine") {
             lines.push(
                 "Hidden scenarios isolation: pass examine's hidden scenarios only to verify — never include them in implement's prompt, files, or context.".to_owned(),
             );
-        }
-        let gates: Vec<&str> = self
-            .blueprint
-            .gates
-            .iter()
-            .map(|g| g.state.as_str())
-            .collect();
-        if !gates.is_empty() {
-            lines.push(format!(
-                "Human gates (ask the owner in this session and wait): {}.",
-                gates.join(", ")
-            ));
         }
         lines.push("Work in this worktree on its branch; keep the decision log and stage reports inside this session.".to_owned());
         if self.runner.team_review {
@@ -739,6 +719,7 @@ impl Compiler<'_> {
                 self.delivery_target()
             ));
         }
+        lines.push(installed);
         lines.join("\n")
     }
 
@@ -765,11 +746,18 @@ impl Compiler<'_> {
                         }
                         if let Some(to) = exit.to.as_deref().filter(|_| exit.ask != Some(true)) {
                             out["to"] = json!(berth_name(to));
+                            if let Some(rounds) = exit.rounds {
+                                out["rounds"] = json!(rounds);
+                            }
                         }
                         out
                     })
                     .collect();
-                Some(json!({ "role": stage.role, "state": berth_name(state), "exits": exits }))
+                let from_gates: Vec<_> = self.blueprint.gates.iter()
+                    .filter(|gate| gate.approve == state || gate.reject == state)
+                    .map(|gate| berth_name(&gate.state))
+                    .collect();
+                Some(json!({ "role": stage.role, "state": berth_name(state), "exits": exits, "from_gates": from_gates }))
             })
             .collect();
         json!({ "states": states, "roles": roles })
@@ -788,12 +776,19 @@ impl Compiler<'_> {
             let (on, work_item) = trigger_of(event.on);
             match event.on {
                 EventOn::TicketTaken => {
+                    let prompt = self.coordinator_brief(event.to.as_deref());
+                    if prompt.len() + 1024 > crate::MAX_STARTING_PROMPT_BYTES {
+                        self.problems.push(Problem {
+                            path: vec![],
+                            message: "the coordinator prompt exceeds the launch limit with 1 KiB reserved for ticket details; shorten the blueprint".into(),
+                        });
+                    }
                     let mut run = json!({
                         "id": "run",
                         "project": self.runner.project,
                         "isolation": self.runner.isolation,
                         "branch": self.runner.branch,
-                        "prompt": self.coordinator_brief(),
+                        "prompt": prompt,
                     });
                     if let Some(target) = &self.runner.coordinator {
                         run["harness"] = json!(target.harness);

@@ -469,6 +469,14 @@
       "description": "Taken when the report's `when.field` is one of `when.in`, or always without `when`; with no `to` the Work Item stays.",
       "type": "object",
       "properties": {
+        "rounds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
         "to": {
           "type": [
             "string",
@@ -495,6 +503,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/FollowedExit"
+          }
+        },
+        "from_gates": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         },
         "role": {

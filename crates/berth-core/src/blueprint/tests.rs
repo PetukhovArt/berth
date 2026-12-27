@@ -337,6 +337,9 @@ fn single_session_blueprint_compiles_to_one_coordinator_session_rule() {
         unreachable!()
     };
     assert!(run.role.is_none(), "{text}");
+    let installed: super::Blueprint =
+        serde_json::from_str(run.prompt.0.lines().last().unwrap()).unwrap();
+    assert_eq!(installed, source.blueprint);
     let follow = run.follow_roles.as_ref().expect("follow_roles");
     assert_eq!(follow.started("jig:planner", "triage"), Some("spec"));
 
