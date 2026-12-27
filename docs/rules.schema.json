@@ -117,6 +117,13 @@
         "forge": {
           "type": "string"
         },
+        "profile": {
+          "description": "The profile the blueprint declares for its runs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "revision": {
           "type": "string"
         },

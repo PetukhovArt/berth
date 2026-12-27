@@ -135,6 +135,7 @@ struct Message<'a> {
 struct About<'a> {
     workspace: Option<&'a str>,
     work_item: Option<&'a str>,
+    facts: Value,
 }
 
 pub(super) enum Feed {
@@ -883,6 +884,7 @@ impl Store {
         About {
             workspace,
             work_item,
+            facts,
         }: About,
         out: &mut Out,
     ) -> Result<()> {
@@ -911,7 +913,7 @@ impl Store {
         }
         let mut event = event;
         if let Some(key) = work_item {
-            work_items::run_started(&self.db, key, &id, rule_id, &event.id)?;
+            work_items::run_started(&self.db, key, &id, rule_id, &event.id, &facts)?;
             if event.payload.is_object() && event.payload["moves"].is_null() {
                 event.payload["moves"] = super::entered::moves(&self.db, key)?;
             }
@@ -1038,6 +1040,10 @@ impl Store {
         project: Option<&str>,
         out: &mut Out,
     ) -> Result<usize> {
+        if event.kind == crate::factory::FACTORY_ACTION_EVENT {
+            crate::factory::take_action(&self.db, from, &event)?;
+            return Ok(0);
+        }
         if event.kind == "tracker.issue_commented" {
             self.answer_from_issue(from, &event, out)?;
         }
@@ -1192,6 +1198,7 @@ impl Store {
             let about = About {
                 workspace: from_workspace,
                 work_item: work_item.as_deref(),
+                facts: crate::factory::run_facts(&rule),
             };
             self.start_run(&rule_id, &version, &owner, event.clone(), about, out)?;
             started += 1;

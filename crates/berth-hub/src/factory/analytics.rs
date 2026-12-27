@@ -5,8 +5,9 @@ use berth_core::rules::filter::WORK_ITEM_NEW;
 use berth_core::rules::{Rule, SourceSpec, Step};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
+use super::actions::{FactoryAction, FactoryActionKind, FactoryActor, ACTION};
 use super::{outcomes, RoleSample};
 use crate::role_follow::{ROLE_ENDED, ROLE_STARTED};
 use crate::work_items::{self, ANSWERED, MOVED, REPORTED, ROLE_FAILED, RUN_STARTED};
@@ -136,19 +137,71 @@ fn queued_again_by_berth(id: &str, run: &str, step: &str) -> bool {
         .is_some_and(|attempt| attempt.contains('-'))
 }
 
-fn automatic_retries(db: &Connection) -> Result<HashMap<String, i64>> {
+#[derive(Default)]
+struct Placed {
+    automatic_retries: i64,
+    unsettled: bool,
+    sessions: Vec<Option<bool>>,
+}
+
+fn placed_by_run(db: &Connection) -> Result<HashMap<String, Placed>> {
     let mut st = db.prepare(
-        "SELECT id, run, step FROM machine_work WHERE run IS NOT NULL AND step IS NOT NULL",
+        "SELECT id, run, step, status IN ('pending', 'unplaced'),
+                json_extract(result, '$.agent') IS NOT NULL,
+                json_extract(result, '$.prompts_observed')
+         FROM machine_work WHERE run IS NOT NULL AND step IS NOT NULL",
     )?;
     let mut rows = st.query([])?;
-    let mut counts = HashMap::new();
+    let mut by_run: HashMap<String, Placed> = HashMap::new();
     while let Some(row) = rows.next()? {
         let (id, run, step): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
-        if queued_again_by_berth(&id, &run, &step) {
-            *counts.entry(run).or_default() += 1;
+        let again = queued_again_by_berth(&id, &run, &step);
+        let placed = by_run.entry(run).or_default();
+        placed.automatic_retries += i64::from(again);
+        placed.unsettled |= row.get::<_, bool>(3)?;
+        if row.get(4)? {
+            placed.sessions.push(row.get(5)?);
         }
     }
-    Ok(counts)
+    Ok(by_run)
+}
+
+fn actions(db: &Connection, key: &str) -> Result<Vec<(String, FactoryAction)>> {
+    let mut st = db.prepare_cached(
+        "SELECT run, detail FROM work_item_log WHERE key = ?1 AND kind = ?2 ORDER BY n",
+    )?;
+    let rows = st
+        .query_map([key, ACTION], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(run, detail)| Some((run, serde_json::from_str(&detail).ok()?)))
+        .collect())
+}
+
+fn interventions_gap(placed: &[&Placed], actions: &[FactoryAction]) -> Option<&'static str> {
+    let sessions = || placed.iter().flat_map(|p| &p.sessions);
+    if sessions().any(|observed| *observed == Some(false))
+        || actions
+            .iter()
+            .any(|a| a.kind == FactoryActionKind::Unobserved)
+    {
+        Some("session_unobservable")
+    } else if sessions().next().is_none()
+        || sessions().any(Option::is_none)
+        || placed.iter().any(|p| p.unsettled)
+    {
+        Some("not_recorded")
+    } else if actions
+        .iter()
+        .any(|a| a.unprompted() && a.actor == FactoryActor::Unknown)
+    {
+        Some("actor_unknown")
+    } else {
+        None
+    }
 }
 
 fn run_of(db: &Connection, run: &str) -> Result<Option<Run>> {
@@ -181,6 +234,19 @@ fn mode_of(rule: &Rule) -> Option<&'static str> {
         return Some(SINGLE);
     }
     matches!(rule.trigger.source, SourceSpec::Blueprint(_)).then_some(PER_STAGE)
+}
+
+pub(crate) fn run_facts(rule: &Rule) -> Value {
+    let mut facts = json!({});
+    if let Some(mode) = mode_of(rule) {
+        facts["mode"] = json!(mode);
+    }
+    if let SourceSpec::Blueprint(source) = &rule.trigger.source {
+        if let Some(profile) = &source.profile {
+            facts["profile"] = json!(profile);
+        }
+    }
+    facts
 }
 
 fn installed_mode(db: &Connection, intake: &Intake) -> Result<Option<&'static str>> {
@@ -282,7 +348,7 @@ fn delivery(
     db: &Connection,
     intake: Intake,
     of_key: &[&RoleSample],
-    retries: &HashMap<String, i64>,
+    placed: &HashMap<String, Placed>,
     merges_observed: bool,
 ) -> Result<Delivery> {
     let log = entries(db, &intake)?;
@@ -326,16 +392,33 @@ fn delivery(
             .find(|e| e.kind == MOVED)
             .and_then(|e| e.to.clone()),
     };
-    let mode = installed_mode(db, &intake)?.or_else(|| seen_mode(&log));
+    let started = &log[0].detail;
+    let mode = match started["mode"].as_str() {
+        Some(mode) => Some(mode),
+        None => installed_mode(db, &intake)?.or_else(|| seen_mode(&log)),
+    };
+    let placed: Vec<&Placed> = runs.keys().filter_map(|run| placed.get(*run)).collect();
+    let actions: Vec<FactoryAction> = actions(db, &intake.key)?
+        .into_iter()
+        .filter(|(run, _)| runs.contains_key(run.as_str()))
+        .map(|(_, action)| action)
+        .collect();
+    let recorded_interventions = actions
+        .iter()
+        .filter(|a| a.unprompted() && a.actor == FactoryActor::Owner)
+        .count() as i64;
+    let interventions_gap = interventions_gap(&placed, &actions);
     Ok(Delivery {
         state: state.unwrap_or_else(|| WORK_ITEM_NEW.to_owned()),
-        profile: None,
+        profile: started["profile"].as_str().map(str::to_owned),
         mode: mode.map(str::to_owned),
         owner_answers,
-        interventions: None,
-        interventions_gap: Some("not_recorded".to_owned()),
-        recorded_interventions: 0,
-        automatic_retries: runs.keys().filter_map(|run| retries.get(*run)).sum(),
+        interventions: interventions_gap
+            .is_none()
+            .then_some(recorded_interventions),
+        interventions_gap: interventions_gap.map(str::to_owned),
+        recorded_interventions,
+        automatic_retries: placed.iter().map(|p| p.automatic_retries).sum(),
         first_pass: gap.is_none().then_some(!sent_back),
         first_pass_gap: gap.map(str::to_owned),
         rework,
@@ -372,14 +455,14 @@ pub(super) fn deliveries(
     for sample in samples {
         by_key.entry(&sample.key).or_default().push(sample);
     }
-    let retries = automatic_retries(db)?;
+    let placed = placed_by_run(db)?;
     let rows = found
         .into_iter()
         .map(|intake| {
             let of_key = by_key
                 .get(intake.key.as_str())
                 .map_or(&[][..], Vec::as_slice);
-            delivery(db, intake, of_key, &retries, merges_observed)
+            delivery(db, intake, of_key, &placed, merges_observed)
         })
         .collect::<Result<_>>()?;
     Ok((rows, truncated))

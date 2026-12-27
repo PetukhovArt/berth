@@ -145,6 +145,8 @@ pub(crate) async fn retry(
         store
             .atomic(&mut out, |store, out| {
                 retried = store.retry(&m.id, &key, out)?;
+                let kind = crate::factory::FactoryActionKind::Retry;
+                crate::factory::note_unattributed(&store.db, &m.id, &key, kind)?;
                 Ok(())
             })
             .map_err(|e| Refusal::Conflict(e.to_string()))?;

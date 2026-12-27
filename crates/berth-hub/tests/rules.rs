@@ -1176,6 +1176,7 @@ async fn a_workspace_rule_starts_its_agent_in_a_container_on_a_team_machine_with
         error: None,
         report: None,
         spent: None,
+        prompts_observed: None,
     })
     .await
     .unwrap();

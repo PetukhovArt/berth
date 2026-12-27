@@ -11,6 +11,13 @@ pub(super) const RUNNER_INPUTS: [&str; 6] =
     ["ticket", "decisions", "answers", "worktree", "rules", "mr"];
 pub(super) const CLOSED: &str = "closed";
 
+fn is_identifier(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && text
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
+
 struct Checker<'a> {
     blueprint: &'a Blueprint,
     problems: Vec<Problem>,
@@ -193,13 +200,12 @@ pub(super) fn check(blueprint: &Blueprint, repository: Option<&Path>) -> Vec<Pro
     c.extensions(&[], &blueprint.extensions);
     if blueprint.extensions.contains_key("x-execution")
         && !blueprint.execution().is_some_and(|(profile, start)| {
-            matches!(profile, "lite" | "full")
-                && blueprint.states.iter().any(|state| state.id == start)
+            is_identifier(profile) && blueprint.states.iter().any(|state| state.id == start)
         })
     {
         c.report(
             path(&[("x-execution", None)]),
-            "expected a lite or full profile and an existing start state".into(),
+            "expected a profile of up to 64 letters, digits, `-` or `_` and an existing start state".into(),
         );
     }
     if let Err(message) = blueprint.coordinator_assets() {

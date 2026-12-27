@@ -242,6 +242,9 @@ pub struct BlueprintSource {
     pub tracker: String,
     pub forge: String,
     pub revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "The profile the blueprint declares for its runs.")]
+    pub profile: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -10,10 +10,10 @@ use crate::models::{Lease, LeaseAsk, ModelChange, ModelsView, UsageQuery, UsageR
 use crate::org::{OrgChange, OrgProposal, OrgView, ResolvedRemote};
 use crate::presence::Present;
 use crate::protocol::{
-    HubVersion, Peer, BERTH_VERSION, CAPABILITY_APPS, CAPABILITY_MACHINES, CAPABILITY_MODEL_ACCESS,
-    CAPABILITY_RULES, CAPABILITY_RULE_CANVAS, CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM,
-    CAPABILITY_STORE, CAPABILITY_USAGE_V2, CAPABILITY_WORK_ITEMS, HUB_PROTOCOL, PROTOCOL_HEADER,
-    VERSION_HEADER,
+    HubVersion, Peer, BERTH_VERSION, CAPABILITY_APPS, CAPABILITY_BLUEPRINT_PROFILE,
+    CAPABILITY_MACHINES, CAPABILITY_MODEL_ACCESS, CAPABILITY_RULES, CAPABILITY_RULE_CANVAS,
+    CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM, CAPABILITY_STORE, CAPABILITY_USAGE_V2,
+    CAPABILITY_WORK_ITEMS, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
 };
 use crate::rights::Me;
 use crate::rules::canvas::{RuleCanvas, CANVAS_RUNS};
@@ -763,7 +763,26 @@ impl HubClient {
         self.publish_rule_as(ast, None).await
     }
 
+    async fn rule_this_hub_reads(&self, ast: &Value) -> Result<Value> {
+        let mut ast = ast.clone();
+        let hub = self.hub_version().await?;
+        let reads_profile = hub
+            .capabilities
+            .iter()
+            .any(|c| c == CAPABILITY_BLUEPRINT_PROFILE);
+        if !reads_profile {
+            if let Some(source) = ast
+                .pointer_mut("/trigger/source/blueprint")
+                .and_then(Value::as_object_mut)
+            {
+                source.remove("profile");
+            }
+        }
+        Ok(ast)
+    }
+
     pub async fn publish_rule_as(&self, ast: &Value, as_agent: Option<&str>) -> Result<Published> {
+        let ast = self.rule_this_hub_reads(ast).await?;
         let body = json!({ "rule": ast, "as_agent": as_agent });
         Ok(serde_json::from_value(
             self.rules_call("POST", "/rules", Some(body)).await?,
@@ -783,6 +802,7 @@ impl HubClient {
                 hub.version
             );
         }
+        let ast = self.rule_this_hub_reads(ast).await?;
         let body = json!({ "rule": ast, "id": id, "base": base });
         Ok(serde_json::from_value(
             self.call("POST", "/rules", Some(body)).await?,

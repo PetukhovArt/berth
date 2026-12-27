@@ -172,6 +172,8 @@ pub struct WorkDone {
     pub report: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spent: Option<Spent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompts_observed: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

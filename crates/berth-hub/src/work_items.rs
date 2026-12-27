@@ -204,7 +204,12 @@ pub(crate) fn run_started(
     run: &str,
     rule: &str,
     event: &str,
+    facts: &Value,
 ) -> Result<()> {
+    let mut detail = json!({ "rule": rule, "event": event });
+    for (name, fact) in facts.as_object().into_iter().flatten() {
+        detail[name] = fact.clone();
+    }
     append(
         db,
         key,
@@ -213,7 +218,7 @@ pub(crate) fn run_started(
             from: None,
             to: None,
             run: Some(run),
-            detail: json!({ "rule": rule, "event": event }),
+            detail,
         },
     )
 }
@@ -610,7 +615,7 @@ pub(crate) fn view_rows(
 fn log_of(db: &Connection, key: &str, viewer: &str) -> Result<Vec<WorkItemEntry>> {
     let mut st = db.prepare(
         "SELECT n, at, kind, from_state, to_state, run, detail FROM work_item_log
-         WHERE key = ?1 AND (kind NOT IN ('forge_opened','forge_merged','forge_ambiguous')
+         WHERE key = ?1 AND (kind NOT IN ('forge_opened','forge_merged','forge_ambiguous','action')
             OR EXISTS (SELECT 1 FROM rule_runs r WHERE r.id = work_item_log.run AND r.owner = ?2))
          ORDER BY n",
     )?;
@@ -680,7 +685,7 @@ pub(crate) async fn decide(
     Json(Decision { key, text }): Json<Decision>,
 ) -> Reply {
     let store = s.store.lock().unwrap();
-    authorize(&store, &headers, Permission::RulesWrite)?;
+    let who = authorize(&store, &headers, Permission::RulesWrite)?;
     if state(&store.db, &key).map_err(Refusal::Internal)?.is_none() {
         return Err(Refusal::NotFound(format!("no Work Item `{key}`")).into());
     }
@@ -691,5 +696,8 @@ pub(crate) async fn decide(
         "by": "coordinator",
     });
     note(&store.db, &key, DECISION, None, detail).map_err(Refusal::Internal)?;
+    let kind = crate::factory::FactoryActionKind::Decide;
+    crate::factory::note_unattributed(&store.db, who.actor().0, &key, kind)
+        .map_err(Refusal::Internal)?;
     Ok(Json(json!({ "key": key })))
 }

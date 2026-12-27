@@ -11,6 +11,7 @@ struct Stand {
     token: String,
     forge: &'static str,
     taken: Vec<String>,
+    prompts_observed: Option<bool>,
 }
 
 const GITHUB: (&str, &str) = ("github.com", "github:org/app");
@@ -28,6 +29,10 @@ fn compiled(session: SessionMode) -> Vec<Value> {
             .events
             .push(serde_json::from_value(event).unwrap());
     }
+    source.blueprint.extensions.insert(
+        "x-execution".into(),
+        json!({"profile":"night-shift","start":"triage"}),
+    );
     let mut runner = blueprint::Runner::new("app");
     runner.session = Some(session);
     runner.binding = Some(blueprint::Binding {
@@ -60,6 +65,7 @@ impl Stand {
             token,
             forge,
             taken: Vec::new(),
+            prompts_observed: None,
         }
     }
 
@@ -98,11 +104,28 @@ impl Stand {
 
     async fn receipt(&self, work: &QueuedWork, agent: &str, report: Option<Value>, tokens: u64) {
         let done = json!({"id":work.id,"agent":agent,"report":report,
+            "prompts_observed":self.prompts_observed,
             "spent":{"duration_ms":1,"tokens":usage(tokens)}});
         self.client
             .machine_work_done(&serde_json::from_value(done).unwrap())
             .await
             .unwrap();
+    }
+
+    async fn action(&self, id: &str, about: Value, kind: &str, actor: &str) {
+        let mut payload = json!({"kind":kind,"actor":actor,"session":"agent-1"});
+        payload
+            .as_object_mut()
+            .unwrap()
+            .extend(about.as_object().unwrap().clone());
+        let event = RuleEvent {
+            id: id.into(),
+            source: Source::new("factory", ""),
+            at_ms: 7,
+            kind: "factory.action".into(),
+            payload,
+        };
+        self.client.rule_inbound(&event).await.unwrap();
     }
 
     async fn role(&self, work: &QueuedWork, role: &str, phase: RolePhase, report: Option<Value>) {
@@ -372,7 +395,7 @@ async fn a_member_sees_only_the_deliveries_of_their_own_runs() {
     assert_eq!(view["deliveries"][0]["key"], "org/app#9");
     assert_facts(
         &view["deliveries"][0],
-        json!({"mode":null,"rework":null,"tokens":null,"owner_answers":0}),
+        json!({"mode":null,"profile":null,"rework":null,"tokens":null,"owner_answers":0}),
     );
     s.client = theirs;
     assert_eq!(s.delivery(KEY).await["first_pass"], true);
@@ -392,8 +415,15 @@ async fn a_deleted_rule_leaves_its_facts_and_nulls_only_what_it_took_away() {
         s.client.delete_rule(&rule.id).await.unwrap();
     }
     assert_eq!(s.delivery(KEY).await, before);
-    s.sql("UPDATE work_item_log SET detail=json_remove(detail,'$.mode') WHERE kind='run_started'");
-    assert_eq!(s.delivery("org/app#5").await["mode"], Value::Null);
+    assert_eq!(before["profile"], "night-shift");
+    s.sql(
+        "UPDATE work_item_log SET detail=json_remove(detail,'$.mode','$.profile')
+         WHERE kind='run_started'",
+    );
+    assert_facts(
+        &s.delivery("org/app#5").await,
+        json!({"mode":null,"profile":null}),
+    );
 }
 
 #[tokio::test]
@@ -452,6 +482,128 @@ async fn a_manual_retry_is_not_an_automatic_one() {
 }
 
 #[tokio::test]
+async fn interventions_count_only_owner_actions_of_a_fully_observed_delivery() {
+    for session in [SessionMode::Single, SessionMode::PerStage] {
+        let mut s = Stand::new(session, GITHUB, true).await;
+        s.prompts_observed = Some(true);
+        let work = match session {
+            SessionMode::Single => s.walk_single(KEY, "1").await.id,
+            SessionMode::PerStage => {
+                s.walk_per_stage(KEY, "1").await;
+                s.taken[0].clone()
+            }
+        };
+        assert!(s.observe(KEY, 42, true));
+        let counts =
+            |n: i64| json!({"interventions":n,"interventions_gap":null,"recorded_interventions":n});
+        assert_facts(&s.delivery(KEY).await, counts(0));
+        let of_work = json!({"work":work});
+        for _ in 0..2 {
+            s.action("a1", of_work.clone(), "message", "owner").await;
+        }
+        s.action("a2", json!({"work_item":KEY}), "message", "owner")
+            .await;
+        s.action("a3", of_work.clone(), "answer", "owner").await;
+        s.action("a4", of_work.clone(), "message", "agent").await;
+        s.action("a5", of_work.clone(), "message", "other").await;
+        s.action("a6", json!({"work":"mw-unknown"}), "message", "owner")
+            .await;
+        assert_facts(&s.delivery(KEY).await, counts(2));
+        s.action("a7", of_work, "message", "unknown").await;
+        assert_facts(
+            &s.delivery(KEY).await,
+            json!({"interventions":null,"interventions_gap":"actor_unknown",
+                "recorded_interventions":2,"first_pass":true}),
+        );
+        let log = s.client.work_item(KEY).await.unwrap().log;
+        let kept = log.iter().find(|e| e.kind == "action").unwrap();
+        assert_eq!(
+            kept.detail,
+            json!({"event":"a1","kind":"message","actor":"owner","session":"agent-1","at":7})
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_session_that_cannot_observe_prompts_leaves_interventions_unknown() {
+    for (observed, gap) in [
+        (None, "not_recorded"),
+        (Some(false), "session_unobservable"),
+    ] {
+        let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+        s.prompts_observed = observed;
+        let work = s.walk_single(KEY, "1").await;
+        s.action("a1", json!({"work":work.id}), "message", "owner")
+            .await;
+        assert_facts(
+            &s.delivery(KEY).await,
+            json!({"interventions":null,"interventions_gap":gap,"recorded_interventions":1}),
+        );
+    }
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    s.prompts_observed = Some(true);
+    let work = s.walk_single(KEY, "1").await;
+    s.action("a1", json!({"work":work.id}), "unobserved", "unknown")
+        .await;
+    assert_eq!(
+        s.delivery(KEY).await["interventions_gap"],
+        "session_unobservable"
+    );
+}
+
+#[tokio::test]
+async fn a_retry_or_a_decision_without_a_known_author_is_not_an_owner_action() {
+    let mut s = Stand::new(SessionMode::PerStage, GITHUB, true).await;
+    s.prompts_observed = Some(true);
+    let mut work = s.take(KEY, "1").await;
+    for _ in 0..2 {
+        s.receipt(&work, "a", None, 1).await;
+        work = s.work().await;
+    }
+    s.receipt(&work, "a", None, 1).await;
+    let unknown = json!({"interventions":null,"interventions_gap":"actor_unknown",
+        "recorded_interventions":0});
+    assert_eq!(s.delivery(KEY).await["interventions"], 0);
+    s.client.retry_work_item(KEY).await.unwrap();
+    let work = s.work().await;
+    s.receipt(&work, "b", Some(ready()), 1).await;
+    let plan = s.work().await;
+    s.receipt(&plan, "c", Some(planned()), 1).await;
+    s.settles(KEY, "plan").await;
+    assert_facts(&s.delivery(KEY).await, unknown.clone());
+
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    s.prompts_observed = Some(true);
+    s.walk_single(KEY, "1").await;
+    assert_eq!(s.delivery(KEY).await["interventions"], 0);
+    s.client.decide_work_item(KEY, "use blue").await.unwrap();
+    assert_facts(&s.delivery(KEY).await, unknown);
+}
+
+#[tokio::test]
+async fn another_member_cannot_add_actions_to_a_delivery() {
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    s.prompts_observed = Some(true);
+    let work = s.walk_single(KEY, "1").await;
+    let url = format!("http://{}", s.hub.addr);
+    let (member, token) = HubClient::pair(&url, "bob").await.unwrap();
+    let admin = HubClient::new(&url, &s.hub.admin_token).unwrap();
+    let role = AdminChange::SetRole {
+        member,
+        role: "admin".into(),
+    };
+    admin.admin_change(&role).await.unwrap();
+    let bob = HubClient::new(&url, &token).unwrap();
+    let ann = std::mem::replace(&mut s.client, bob);
+    s.action("b1", json!({"work":work.id}), "message", "owner")
+        .await;
+    s.action("b2", json!({"work_item":KEY}), "message", "owner")
+        .await;
+    s.client = ann;
+    assert_eq!(s.delivery(KEY).await["interventions"], 0);
+}
+
+#[tokio::test]
 async fn a_team_hub_says_that_it_cannot_observe_merges() {
     let mut s = Stand::new(SessionMode::Single, GITHUB, false).await;
     s.walk_single(KEY, "1").await;
@@ -472,15 +624,20 @@ async fn an_older_hub_does_not_look_like_a_hub_without_deliveries() {
 #[tokio::test]
 async fn a_period_of_mixed_deliveries_reads_the_same_twice() {
     let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    s.prompts_observed = Some(true);
     s.walk_single("org/app#1", "1").await;
     assert!(s.observe("org/app#1", 41, true));
     let work = s.walk_single("org/app#2", "1").await;
+    s.action("m1", json!({"work":work.id}), "message", "owner")
+        .await;
     s.role(&work, "jig:planner", RolePhase::Started, None).await;
     s.role(&work, "jig:planner", RolePhase::Ended, Some(planned()))
         .await;
     assert!(s.observe("org/app#2", 42, true));
+    s.prompts_observed = Some(false);
     let work = s.take("org/app#3", "1").await;
     s.receipt(&work, "lead-3", None, 1).await;
+    s.prompts_observed = Some(true);
     s.role(&work, "jig:triage", RolePhase::Ended, None).await;
     assert!(s.observe("org/app#3", 43, true));
     s.walk_single("org/app#4", "1").await;

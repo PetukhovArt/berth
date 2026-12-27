@@ -350,6 +350,7 @@ impl Store {
                 error: Some(error.to_owned()),
                 report: None,
                 spent: None,
+                prompts_observed: None,
             };
             self.feed_placed(&fed, &done, out)?;
         }

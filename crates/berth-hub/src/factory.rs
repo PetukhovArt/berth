@@ -16,8 +16,12 @@ use crate::server::{Reply, Shared};
 use crate::store::{now_ms, Store};
 use crate::work_items::{view_rows, WorkItemView, SELECT_VIEW};
 
+mod actions;
 mod analytics;
 mod outcomes;
+pub(crate) use actions::{note_unattributed, take_action};
+pub use actions::{FactoryAction, FactoryActionKind, FactoryActor, FACTORY_ACTION_EVENT};
+pub(crate) use analytics::run_facts;
 pub use analytics::{Delivery, FailedStage};
 pub use outcomes::{FactoryWatch, Merged};
 

@@ -1073,6 +1073,9 @@ pub(super) fn compile(blueprint: &Blueprint, runner: &Runner) -> Result<Vec<Rule
                 "workspace": binding.workspace, "tracker":binding.tracker,
                 "forge":binding.forge, "revision":revision
             }});
+            if let Some((profile, _)) = blueprint.execution() {
+                trigger["source"]["blueprint"]["profile"] = json!(profile);
+            }
             let entry = matches!(
                 trigger["on"].as_str(),
                 Some("tracker.issue_taken" | "forge.review_requested")
