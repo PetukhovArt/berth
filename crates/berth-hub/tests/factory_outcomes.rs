@@ -1,6 +1,6 @@
 use berth_core::{blueprint, rules::filter::RuleEvent, tracker::TrackerProject, watcher::Source};
 use berth_hub::{
-    client::HubClient, serve_with, AdminChange, FactoryWatch, MachineRegistration, Options,
+    client::HubClient, serve_with, AdminChange, FactoryWatch, Hub, MachineRegistration, Options,
     WorkDone,
 };
 use rusqlite::Connection;
@@ -40,15 +40,13 @@ async fn only_the_embedded_watch_can_confirm_the_current_delivery() {
     delivery("github", "github.com", "github:org/app", false).await;
 }
 
-async fn delivery(forge: &str, host: &str, project: &str, personal_hub: bool) {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("hub.db");
+async fn setup(db: &std::path::Path, host: &str, personal_hub: bool) -> (Hub, HubClient, String) {
     let bind = "127.0.0.1:0".parse().unwrap();
     let options = Options {
         personal_hub,
         ..Default::default()
     };
-    let mut hub = serve_with(&db, bind, options.clone()).await.unwrap();
+    let hub = serve_with(db, bind, options).await.unwrap();
     let url = format!("http://{}", hub.addr);
     let (member, token) = HubClient::pair(&url, "ann").await.unwrap();
     let admin = HubClient::new(&url, &hub.admin_token).unwrap();
@@ -74,13 +72,23 @@ async fn delivery(forge: &str, host: &str, project: &str, personal_hub: bool) {
         })
         .await
         .unwrap();
+    (hub, client, token)
+}
+
+async fn install(client: &HubClient, start_stage: bool, base: Option<&str>) {
     let mut source =
         blueprint::read(include_str!("fixtures/first-path.blueprint.json"), None).unwrap();
+    if start_stage {
+        source.blueprint.events[0].to = None;
+        source.blueprint.events[0].stage = Some("triage".into());
+    }
     source
         .blueprint
         .events
         .push(serde_json::from_value(json!({"on":"mr.merged","to":"closed"})).unwrap());
     let mut runner = blueprint::Runner::new("app");
+    runner.team_review = base.is_some();
+    runner.to = base.map(str::to_owned);
     runner.session = Some(blueprint::SessionMode::Single);
     runner.binding = Some(blueprint::Binding {
         workspace: "default".into(),
@@ -90,7 +98,10 @@ async fn delivery(forge: &str, host: &str, project: &str, personal_hub: bool) {
     for rule in source.compile(&runner).unwrap() {
         client.publish_rule(&json!(rule)).await.unwrap();
     }
-    take(&client, 1).await;
+}
+
+async fn place(client: &HubClient, n: i64) -> String {
+    take(client, n).await;
     let work = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             if let Some(work) = client.machine_work(MACHINE).await.unwrap().pop() {
@@ -103,37 +114,44 @@ async fn delivery(forge: &str, host: &str, project: &str, personal_hub: bool) {
     client
         .machine_work_done(&WorkDone {
             id: work.id,
-            agent: Some("agent-1".into()),
+            agent: Some(format!("agent-{n}")),
             ..WorkDone::default()
         })
         .await
         .unwrap();
-    let run = client
+    client
         .work_item(KEY)
         .await
         .unwrap()
         .log
         .into_iter()
+        .rev()
         .find(|e| e.kind == "run_started")
         .unwrap()
         .run
-        .unwrap();
-    let created: String = Connection::open(&db)
+        .unwrap()
+}
+
+fn now(db: &std::path::Path) -> String {
+    Connection::open(db)
         .unwrap()
         .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
             r.get(0)
         })
-        .unwrap();
+        .unwrap()
+}
+
+async fn delivery(forge: &str, host: &str, project: &str, personal_hub: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("hub.db");
+    let (mut hub, client, token) = setup(&db, host, personal_hub).await;
+    let url = format!("http://{}", hub.addr);
+    let admin = HubClient::new(&url, &hub.admin_token).unwrap();
+    install(&client, false, None).await;
+    let run = place(&client, 1).await;
+    let created = now(&db);
     let project = TrackerProject::parse(project).unwrap();
-    let open = FactoryWatch {
-        workspace: "default",
-        project: &project,
-        number: 42,
-        key: KEY,
-        target: "main",
-        created_at: &created,
-        merged_at: None,
-    };
+    let open = open_request(&project, &created);
     let merged = FactoryWatch {
         merged_at: Some(&created),
         ..open
@@ -206,7 +224,13 @@ async fn delivery(forge: &str, host: &str, project: &str, personal_hub: bool) {
         .all(|l| !l.kind.starts_with("forge_")));
     hub.task.abort();
     let _ = (&mut hub.task).await;
-    let hub = serve_with(&db, bind, options).await.unwrap();
+    let options = Options {
+        personal_hub,
+        ..Default::default()
+    };
+    let hub = serve_with(&db, "127.0.0.1:0".parse().unwrap(), options)
+        .await
+        .unwrap();
     let client = HubClient::new(&format!("http://{}", hub.addr), &token).unwrap();
     assert_eq!(item(&client).await["merged"], confirmed["merged"]);
     let copy = Connection::open(dir.path().join("hub.factory.db")).unwrap();
@@ -223,4 +247,143 @@ async fn delivery(forge: &str, host: &str, project: &str, personal_hub: bool) {
     assert!(!observe(merged));
     assert!(item(&client).await["merged"].is_null());
     hub.task.abort();
+}
+
+fn open_request<'a>(project: &'a TrackerProject, created: &'a str) -> FactoryWatch<'a> {
+    FactoryWatch {
+        workspace: "default",
+        project,
+        number: 42,
+        key: KEY,
+        target: "main",
+        created_at: created,
+        merged_at: None,
+    }
+}
+
+#[tokio::test]
+async fn target_must_match_the_project_default_or_the_explicit_base() {
+    for base in [None, Some("release")] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("hub.db");
+        let (hub, client, token) = setup(&db, "github.com", true).await;
+        install(&client, false, base).await;
+        place(&client, 1).await;
+        let project = TrackerProject::parse("github:org/app").unwrap();
+        let created = now(&db);
+        let open = open_request(&project, &created);
+        let observe = |watch| hub.observe_factory_mr(&token, watch).unwrap();
+        assert!(!observe(FactoryWatch {
+            target: "scratch",
+            ..open
+        }));
+        if base.is_some() {
+            assert!(!observe(open));
+        }
+        let allowed = FactoryWatch {
+            target: base.unwrap_or("main"),
+            ..open
+        };
+        assert!(observe(allowed));
+        assert!(observe(FactoryWatch {
+            merged_at: Some(&created),
+            ..allowed
+        }));
+        assert_eq!(item(&client).await["merged"]["number"], 42);
+        hub.task.abort();
+    }
+}
+
+#[tokio::test]
+async fn a_new_intake_replaces_the_merge_even_without_a_closed_transition() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("hub.db");
+    let (hub, client, token) = setup(&db, "github.com", true).await;
+    install(&client, true, None).await;
+    let project = TrackerProject::parse("github:org/app").unwrap();
+    for n in 1..=2 {
+        let run = place(&client, n).await;
+        assert_eq!(item(&client).await["state"], "new");
+        assert!(item(&client).await["merged"].is_null());
+        let created = now(&db);
+        let open = FactoryWatch {
+            number: n as u64,
+            ..open_request(&project, &created)
+        };
+        let merged = FactoryWatch {
+            merged_at: Some(&created),
+            ..open
+        };
+        assert!(!hub.observe_factory_mr(&token, merged).unwrap());
+        assert!(hub.observe_factory_mr(&token, open).unwrap());
+        assert!(hub.observe_factory_mr(&token, merged).unwrap());
+        assert_eq!(item(&client).await["merged"]["run"], run);
+    }
+    hub.task.abort();
+}
+
+#[tokio::test]
+async fn disabling_a_rule_blocks_new_evidence_but_preserves_confirmed_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("hub.db");
+    let (hub, client, token) = setup(&db, "github.com", true).await;
+    install(&client, false, None).await;
+    let run = place(&client, 1).await;
+    let project = TrackerProject::parse("github:org/app").unwrap();
+    let created = now(&db);
+    let open = open_request(&project, &created);
+    let merged = FactoryWatch {
+        merged_at: Some(&created),
+        ..open
+    };
+    let rule: String = Connection::open(&db)
+        .unwrap()
+        .query_row("SELECT rule FROM rule_runs WHERE id=?1", [&run], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    client.set_rule_status(&rule, false).await.unwrap();
+    assert!(!hub.observe_factory_mr(&token, open).unwrap());
+    client.set_rule_status(&rule, true).await.unwrap();
+    assert!(hub.observe_factory_mr(&token, open).unwrap());
+    client.set_rule_status(&rule, false).await.unwrap();
+    assert!(!hub.observe_factory_mr(&token, merged).unwrap());
+    client.set_rule_status(&rule, true).await.unwrap();
+    assert!(hub.observe_factory_mr(&token, merged).unwrap());
+    client.set_rule_status(&rule, false).await.unwrap();
+    assert_eq!(item(&client).await["merged"]["run"], run);
+    hub.task.abort();
+}
+
+#[tokio::test]
+async fn abandoned_or_stopped_runs_cannot_acquire_a_merge() {
+    for stop in [
+        "UPDATE rule_runs SET status='abandoned' WHERE id=?1",
+        "INSERT INTO work_item_log (key,n,at,kind,run,detail)
+         SELECT key,max(n)+1,max(at),'run_stopped',?1,'{}' FROM work_item_log GROUP BY key",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("hub.db");
+        let (hub, client, token) = setup(&db, "github.com", true).await;
+        install(&client, false, None).await;
+        let run = place(&client, 1).await;
+        let project = TrackerProject::parse("github:org/app").unwrap();
+        let created = now(&db);
+        let open = open_request(&project, &created);
+        assert!(hub.observe_factory_mr(&token, open).unwrap());
+        assert_eq!(
+            Connection::open(&db)
+                .unwrap()
+                .execute(stop, [&run])
+                .unwrap(),
+            1
+        );
+        let merged = FactoryWatch {
+            merged_at: Some(&created),
+            ..open
+        };
+        assert!(!hub.observe_factory_mr(&token, merged).unwrap(), "{stop}");
+        assert!(item(&client).await["merged"].is_null());
+        hub.task.abort();
+    }
 }
