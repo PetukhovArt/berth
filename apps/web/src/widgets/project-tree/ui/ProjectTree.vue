@@ -26,6 +26,8 @@ import { ArchitectureAction, openArchitecture, useArchitecture } from '../../../
 import { MrSessionNotice, OpenInSessionAction, useOpenInSession } from '../../../features/open-in-session';
 import { numberLabel, pipelineLabel, pipelineTone, itemId, WorktreeBadge, openReview } from '../../../entities/merge-request';
 import { t } from '../../../shared/lib/i18n/i18n';
+import { remoteConnection } from '../../../bridge';
+import RemoteConnectionStatus from '../../../shared/ui/RemoteConnectionStatus.vue';
 import ExplorerTree from '../../../shared/ui/explorer-tree/ExplorerTree.vue';
 import { useDock } from '../../../shared/model/dock';
 import { OpenChannelAction, useMrChannelKey } from '../../../features/attention';
@@ -93,6 +95,7 @@ const verdictTitle = (verdict: ReviewVerdict, note: string | undefined) => {
 };
 const shownTitle =(item: InboxItem) => (item.draft ? item.title.replace(/^(draft:|\[draft\]|\(draft\)|wip:)\s*/i, '') : item.title);
 
+const reviewsOffline = computed(() => props.embedded && activeTab.value === 'reviews' && remoteConnection.value && remoteConnection.value !== 'connected');
 const noProjects = computed(() => !!berth && berth.entities.value.workspaces.size > 0 && berth.entities.value.projects.size === 0);
 const projectAdd = useTemplateRef<InstanceType<typeof ProjectActions>>('projectAdd');
 const openWorkspace = useOpenWorkspace();
@@ -187,6 +190,7 @@ const moreItems = computed(() => {
       <ProjectActions v-if="activeTab === 'sessions' && addWorkspaceId" ref="projectAdd" :workspace-id="addWorkspaceId" bare @added="treeProjectsCollapsed = false" />
       <div class="scroll" :data-focus-scroll="embedded ? true : undefined" data-workspace-scroll="directory">
       <NavNotices v-if="!embedded" />
+      <RemoteConnectionStatus v-if="reviewsOffline" />
       <MrSessionNotice v-for="run in mrSession.runs.value.values()" :key="run.id" :run="run">
         <template #project="{ repo }"><RepoActions :repo="repo" /></template>
       </MrSessionNotice>
@@ -304,7 +308,7 @@ const moreItems = computed(() => {
               <VButton size="small" severity="secondary" :label="t('workbench.emptyTree.welcome')" data-testid="tree-empty-welcome" @click="reopenFirstRun" />
             </template>
           </VEmptyState>
-          <p v-else class="empty" data-testid="tree-empty">{{ filtering ? t('workbench.nothingFound') : t('workbench.empty') }}</p>
+          <p v-else-if="!reviewsOffline" class="empty" data-testid="tree-empty">{{ filtering ? t('workbench.nothingFound') : t('workbench.empty') }}</p>
         </template>
       </ExplorerTree>
       </div>

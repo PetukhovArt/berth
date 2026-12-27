@@ -1,4 +1,5 @@
-import { shallowRef } from 'vue';
+import { shallowRef, watch } from 'vue';
+import { remoteConnection } from '../../../bridge';
 import {
   describeError,
   forgeChangeRequest,
@@ -31,6 +32,7 @@ export const fetchedRows = shallowRef<ReadonlyMap<string, Fetched>>(new Map());
 
 let repos: readonly string[] = [];
 const inflight = new Set<string>();
+const canLoad = () => remoteConnection.value === null || remoteConnection.value === 'connected';
 
 function patchEntry(repo: string, change: Partial<ReviewEntry>) {
   const current = reviewEntries.value.get(repo) ?? { adapter: null, rows: [], notes: [], error: null, loading: false, loadedAt: 0 };
@@ -41,17 +43,21 @@ const patchAll = (members: readonly string[], change: Partial<ReviewEntry>) => {
   for (const repo of members) patchEntry(repo, change);
 };
 
+function loadFailed(members: readonly string[], error: unknown) {
+  patchAll(members, canLoad() ? { error: describeError(error), loading: false, loadedAt: Date.now() } : { loading: false });
+}
+
 async function runGroup(members: readonly string[]) {
-  patchAll(members, { loading: true });
   try {
     const result = await reviewQueue(members[0] ?? '');
     patchAll(members, { adapter: result.adapter, rows: result.rows, notes: result.notes, error: null, loading: false, loadedAt: Date.now() });
   } catch (e) {
-    patchAll(members, { error: describeError(e), loading: false, loadedAt: Date.now() });
+    loadFailed(members, e);
   }
 }
 
 async function load(list: readonly string[]) {
+  if (!canLoad()) return;
   const busy = list.filter((repo) => !reviewEntries.value.get(repo)?.loading);
   patchAll(busy, { loading: true });
   const groups = new Map<string, string[]>();
@@ -62,7 +68,7 @@ async function load(list: readonly string[]) {
         if (key === null) patchEntry(repo, { adapter: null, rows: [], notes: [], error: null, loading: false, loadedAt: Date.now() });
         else groups.set(key, [...(groups.get(key) ?? []), repo]);
       } catch (e) {
-        patchEntry(repo, { error: describeError(e), loading: false, loadedAt: Date.now() });
+        loadFailed([repo], e);
       }
     }),
   );
@@ -80,6 +86,9 @@ export function syncReviewRepos(list: readonly string[]) {
 }
 
 export function pollReviews(scope: Scope) {
+  scope.add(watch(remoteConnection, (state) => {
+    if (state === 'connected') refreshReviews();
+  }));
   visibleInterval(scope, REFRESH_MS, refreshReviews, false);
 }
 
@@ -108,6 +117,7 @@ export function parseMrUrl(url: string, connectors: readonly ConnectorView[]): C
 }
 
 export function fetchMissing(refs: ReadonlyMap<string, ChangeRequestRef>, known: ReadonlySet<string>, since: number) {
+  if (!canLoad()) return;
   for (const [id, ref] of refs) {
     if (known.has(id) || inflight.has(id)) continue;
     const have = fetchedRows.value.get(id);
@@ -115,9 +125,10 @@ export function fetchMissing(refs: ReadonlyMap<string, ChangeRequestRef>, known:
     inflight.add(id);
     void forgeChangeRequest(ref)
       .then((found): Fetched => ({ item: { ...found, reasons: ['reviewer'] }, error: null, at: Date.now() }))
-      .catch((e): Fetched => ({ item: have?.item ?? null, error: describeError(e), at: Date.now() }))
+      .catch((e): Fetched | null => canLoad() ? { item: have?.item ?? null, error: describeError(e), at: Date.now() } : null)
       .then((result) => {
         inflight.delete(id);
+        if (!result) return;
         fetchedRows.value = new Map(fetchedRows.value).set(id, result);
       });
   }
