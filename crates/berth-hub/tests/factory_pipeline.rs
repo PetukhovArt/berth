@@ -890,3 +890,82 @@ async fn the_first_option_of_a_plan_card_approves_it() {
     let (examine, _, _) = f.role("jig:examiner").await;
     assert!(!examine.id.is_empty());
 }
+
+#[tokio::test]
+async fn factory_counts_subagents_with_and_without_reports() {
+    use berth_hub::{RolePhase, RoleSignal};
+    let dir = tempfile::tempdir().unwrap();
+    let source = blueprint::read(
+        include_str!("../../berth-core/tests/fixtures/jig-factory.blueprint.json"),
+        None,
+    )
+    .unwrap();
+    let rules = source
+        .compile(&blueprint::Runner::new("berth"))
+        .unwrap()
+        .iter()
+        .map(|r| json!(r))
+        .collect();
+    let mut f = Factory::with_rules(dir.path(), rules).await;
+    let report = report(json!({"exit":"implement"}));
+    for (number, outcome) in [(4, Some(report)), (5, None)] {
+        let key = format!("org/berth#{number}");
+        let payload = json!({"workspace":"default","issue":{"key":key}});
+        let count = f
+            .ann
+            .rule_inbound(&event("tracker.issue_taken", number, payload))
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+        let work = f.next().await;
+        assert!(
+            matches!(&work.work, MachineWork::StartAgent{role:None,prompt,..} if prompt.contains("single-session coordinator"))
+        );
+        f.ann
+            .machine_work_done(&WorkDone {
+                id: work.id.clone(),
+                agent: Some(format!("synthetic-{number}")),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        for phase in [RolePhase::Started, RolePhase::Ended] {
+            let report = if phase == RolePhase::Ended {
+                outcome.clone()
+            } else {
+                None
+            };
+            let signal = RoleSignal {
+                work: work.id.clone(),
+                role: "jig:triage".into(),
+                phase,
+                report,
+            };
+            let reply = f.ann.role_signal(&signal).await.unwrap();
+            assert_eq!(reply["followed"], true);
+        }
+        let item = f.ann.work_item(&key).await.unwrap();
+        assert_eq!(
+            item.item.state,
+            if number == 4 { "implement" } else { "triage" }
+        );
+    }
+    let before = f.ann.factory().await.unwrap();
+    assert_eq!(before.roles.iter().map(|r| r.runs).sum::<usize>(), 2);
+    assert_eq!(before.roles[0].median_tokens, None);
+    f.restart().await;
+    assert_eq!(f.ann.factory().await.unwrap().roles, before.roles);
+    let db = rusqlite::Connection::open_with_flags(
+        dir.path().join("hub.factory.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let counts: (i64, i64, i64) = db
+        .query_row(
+            "SELECT COUNT(*),COUNT(status),COUNT(tokens) FROM role_runs WHERE role='jig:triage'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(counts, (2, 1, 0));
+}

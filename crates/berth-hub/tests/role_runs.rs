@@ -698,3 +698,26 @@ async fn a_delivery_runs_on_the_agents_machine_only_when_every_condition_holds()
     .await;
     settles(&ann, "K-3", "implement").await;
 }
+
+#[tokio::test]
+async fn factory_counts_retries_once_per_receipt() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ann, _) = setup(dir.path()).await;
+    ann.rule_inbound(&about("e1", "R-1")).await.unwrap();
+    let first = next_work(&ann, &[]).await;
+    done(&ann, &first, None).await;
+    done(&ann, &first, None).await;
+    let second = next_work(&ann, &[first.id]).await;
+    for _ in 0..2 {
+        done(
+            &ann,
+            &second,
+            Some(json!({"status":"done","exit":"implement"})),
+        )
+        .await;
+    }
+    let view = ann.factory().await.unwrap();
+    assert_eq!(view.roles[0].runs, 2);
+    assert_eq!(view.roles[0].median_tokens, None);
+    assert_eq!(view.items[0].item.state, "review");
+}
