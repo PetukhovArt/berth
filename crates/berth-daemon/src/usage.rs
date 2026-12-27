@@ -7,13 +7,7 @@
 //! <session-id>.jsonl`, summing `message.usage` over the assistant lines,
 //! reading only the bytes appended since the last pass.
 //!
-//! **`output_tokens_details.thinking_tokens` is deliberately ignored.** It
-//! is a breakdown *inside* `output_tokens`, not an addition to it; adding
-//! it double-bills. Reasoning effort therefore needs no coefficient
-//! anywhere — it shows up as more output tokens on its own. This is the
-//! exact mistake the next reader is about to make.
-//!
-//! Likewise `usage.iterations[]` repeats the same numbers a second time,
+//! `usage.iterations[]` repeats the same numbers a second time,
 //! and the flat `cache_creation_input_tokens` repeats what the nested
 //! `cache_creation` object splits into tiers. Only the top-level fields
 //! below are read.
@@ -22,7 +16,11 @@
 //! Claude's `/rename` (a `custom-title` line), since it already reads every
 //! appended byte.
 
-use crate::agent;
+mod capture;
+pub(crate) use capture::capture;
+
+use crate::{agent, registry::Daemon};
+use berth_core::model_access::usage::UsageBuckets;
 use berth_core::{AgentId, AgentKind, ModelTokens, TokenUsage};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -37,9 +35,30 @@ pub(crate) struct AgentTranscript {
     pub cwd: PathBuf,
     /// CLI session id; None until the first hook lands.
     pub session_id: Option<String>,
-    /// The path Claude itself reported on a hook. Authoritative when it
-    /// names this session's id.
     pub hinted: Option<PathBuf>,
+    pub projects: Option<PathBuf>,
+}
+
+pub(crate) fn transcript_of(daemon: &Daemon, id: &AgentId) -> Option<AgentTranscript> {
+    let agent = daemon.store.get_agent(id).ok().flatten()?;
+    let kind = agent.kind.of_chat_row(agent.acp_provider.as_deref());
+    if !agent::transcripts(kind) {
+        return None;
+    }
+    let cwd = daemon
+        .store
+        .get_worktree(&agent.worktree_id)
+        .ok()
+        .flatten()
+        .map(|w| crate::workspace_worktree::launch_dir(&daemon.store, &w))?;
+    Some(AgentTranscript {
+        agent: id.clone(),
+        kind,
+        cwd,
+        session_id: agent.session_id.clone(),
+        hinted: daemon.transcript_path(id),
+        projects: crate::orphans::projects_dir(agent.acp_provider.as_deref()),
+    })
 }
 
 /// Stateful, single-owner tailer. One instance, owned by the daemon's
@@ -57,6 +76,7 @@ pub(crate) struct UsageTailer {
 #[derive(Default)]
 struct Cursor {
     session_id: String,
+    projects: Option<PathBuf>,
     path: PathBuf,
     offset: u64,
     total: TokenUsage,
@@ -98,7 +118,7 @@ impl UsageTailer {
             let stale = self
                 .by_agent
                 .get(&agent.agent)
-                .is_some_and(|c| c.session_id != session_id);
+                .is_some_and(|c| c.session_id != session_id || c.projects != agent.projects);
             if stale {
                 self.by_agent.remove(&agent.agent);
             }
@@ -112,6 +132,7 @@ impl UsageTailer {
                     agent.agent.clone(),
                     Cursor {
                         session_id: session_id.to_string(),
+                        projects: agent.projects.clone(),
                         path,
                         ..Cursor::default()
                     },
@@ -139,13 +160,52 @@ impl UsageTailer {
 /// session's id to be used: it is the *last* path the hooks reported, and
 /// a resume moves on before the next hook lands.
 fn resolve(agent: &AgentTranscript, session_id: &str) -> Option<PathBuf> {
-    let stem_matches = |p: &Path| p.file_stem().is_some_and(|s| s == session_id);
-    agent
-        .hinted
-        .clone()
-        .filter(|p| stem_matches(p) && p.exists())
-        .or_else(|| crate::orphans::transcript_path(&agent.cwd, session_id))
-        .or_else(|| crate::orphans::find_transcript(session_id))
+    let root = agent.projects.as_deref()?;
+    approved_path(agent, session_id).or_else(|| {
+        let path = crate::orphans::find_transcript_under(root, session_id)?;
+        inside(root, &path, session_id)
+    })
+}
+
+fn approved_path(agent: &AgentTranscript, session_id: &str) -> Option<PathBuf> {
+    if !valid_id(session_id) {
+        return None;
+    }
+    let root = agent.projects.as_deref()?;
+    if let Some(hint) = agent.hinted.as_deref() {
+        if let Some(path) = inside(root, hint, session_id) {
+            return Some(path);
+        }
+    }
+    let slug = crate::orphans::slug(&berth_core::paths::canonical_or_raw(&agent.cwd));
+    inside(
+        root,
+        &root.join(slug).join(format!("{session_id}.jsonl")),
+        session_id,
+    )
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+fn inside(root: &Path, path: &Path, session: &str) -> Option<PathBuf> {
+    let canonical = root.canonicalize().ok()?;
+    let parent = path.parent()?.parent()?;
+    if parent != root && parent != canonical && parent != berth_core::paths::canonical_or_raw(root)
+    {
+        return None;
+    }
+    let root = canonical;
+    let path = path.canonicalize().ok()?;
+    (path.parent()?.parent()? == root
+        && path.file_name()? == std::ffi::OsStr::new(&format!("{session}.jsonl"))
+        && path.is_file())
+    .then_some(path)
 }
 
 /// Read whatever was appended and fold it into the running total. Returns
@@ -199,23 +259,13 @@ fn tally(cursor: &mut Cursor, chunk: &[u8]) -> usize {
             }
             continue;
         }
-        if entry.r#type != "assistant" {
-            continue;
-        }
-        let Some(message) = entry.message else {
+        let Some(Measurement { id, model, usage }) = entry.measurement() else {
             continue;
         };
-        let (Some(model), Some(usage)) = (message.model, message.usage) else {
-            continue;
-        };
-        // Claude Code's own placeholder turns, never billed.
-        if model == "<synthetic>" {
-            continue;
-        }
         let Some(tokens) = usage.into_tokens() else {
             continue;
         };
-        if let Some(id) = message.id.filter(|id| !id.trim().is_empty()) {
+        if let Some(id) = id {
             if tokens != ModelTokens::default() && !cursor.counted_messages.insert(id) {
                 continue;
             }
@@ -226,12 +276,37 @@ fn tally(cursor: &mut Cursor, chunk: &[u8]) -> usize {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Entry {
+    timestamp: Option<String>,
+    session_id: Option<String>,
+    agent_id: Option<String>,
+    is_sidechain: Option<bool>,
     #[serde(default)]
     r#type: String,
     message: Option<Message>,
-    #[serde(rename = "customTitle")]
     custom_title: Option<String>,
+}
+
+struct Measurement {
+    id: Option<Box<str>>,
+    model: String,
+    usage: Usage,
+}
+
+impl Entry {
+    fn measurement(self) -> Option<Measurement> {
+        if self.r#type != "assistant" {
+            return None;
+        }
+        let message = self.message?;
+        let model = message.model.filter(|m| m != "<synthetic>")?;
+        Some(Measurement {
+            id: message.id.filter(|id| !id.trim().is_empty()),
+            model,
+            usage: message.usage?,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -258,6 +333,7 @@ struct Usage {
     #[serde(default, deserialize_with = "present_count")]
     cache_creation_input_tokens: Option<u64>,
     cache_creation: Option<CacheCreation>,
+    output_tokens_details: Option<OutputDetails>,
 }
 
 #[derive(Deserialize)]
@@ -268,34 +344,47 @@ struct CacheCreation {
     ephemeral_1h_input_tokens: Option<u64>,
 }
 
+#[derive(Deserialize)]
+struct OutputDetails {
+    thinking_tokens: Option<u64>,
+}
+
 impl Usage {
-    fn into_tokens(self) -> Option<ModelTokens> {
-        // The two cache write tiers price differently, so they stay apart
-        // all the way to the price table. A line carrying only the legacy
-        // flat field folds into 5m, Claude's default TTL.
-        let (write_5m, write_1h) = match self.cache_creation {
+    fn buckets(self) -> UsageBuckets {
+        let (cache_write_5m, cache_write_1h) = match self.cache_creation {
             Some(c) => (c.ephemeral_5m_input_tokens, c.ephemeral_1h_input_tokens),
-            None => (self.cache_creation_input_tokens, Some(0)),
+            None => (self.cache_creation_input_tokens, None),
         };
+        UsageBuckets {
+            input: self.input_tokens,
+            output: self.output_tokens,
+            cache_read: self.cache_read_input_tokens,
+            cache_write_5m,
+            cache_write_1h,
+            reasoning: self.output_tokens_details.and_then(|d| d.thinking_tokens),
+        }
+    }
+
+    fn into_tokens(self) -> Option<ModelTokens> {
+        let legacy = self.cache_creation.is_none();
+        let b = self.buckets();
         let counts = [
-            self.input_tokens,
-            self.output_tokens,
-            self.cache_read_input_tokens,
-            write_5m,
-            write_1h,
+            b.input,
+            b.output,
+            b.cache_read,
+            b.cache_write_5m,
+            if legacy { Some(0) } else { b.cache_write_1h },
         ];
         if counts.contains(&None) && counts.iter().flatten().all(|&count| count == 0) {
             return None;
         }
-        let [input, output, cache_read, cache_write_5m, cache_write_1h] =
-            counts.map(Option::unwrap_or_default);
         Some(ModelTokens {
             model: String::new(),
-            input,
-            output,
-            cache_read,
-            cache_write_5m,
-            cache_write_1h,
+            input: b.input.unwrap_or_default(),
+            output: b.output.unwrap_or_default(),
+            cache_read: b.cache_read.unwrap_or_default(),
+            cache_write_5m: b.cache_write_5m.unwrap_or_default(),
+            cache_write_1h: b.cache_write_1h.unwrap_or_default(),
         })
     }
 }
@@ -379,6 +468,7 @@ mod tests {
             cwd: PathBuf::from("/nowhere"),
             session_id: Some(session_id.into()),
             hinted: Some(path.to_path_buf()),
+            projects: path.parent().and_then(Path::parent).map(Path::to_owned),
         }
     }
 

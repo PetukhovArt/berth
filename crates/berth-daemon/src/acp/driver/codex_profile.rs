@@ -114,6 +114,7 @@ impl Daemon {
             }
             return Err(error);
         }
+        crate::model_access::ownership::switched(&self.store, id, target);
         self.broadcast_agent(id)
     }
 }

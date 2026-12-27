@@ -188,6 +188,7 @@ pub(crate) async fn renew_if_needed(store: &Store, agent_id: &AgentId) -> Result
         agent.model.as_deref(),
     )
     .await?;
+    super::ownership::renewed(store, agent_id, &leased);
     leased.hold_for(agent_id);
     Ok(())
 }

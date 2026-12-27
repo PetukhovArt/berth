@@ -247,6 +247,14 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
             "/models/usage",
             get(crate::models::usage_view).post(crate::models::usage_report),
         )
+        .route(
+            "/models/usage/v2",
+            post(crate::models::usage_events::ingest).layer(DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
+            "/models/usage/v2/view",
+            post(crate::models::usage_events::view).layer(DefaultBodyLimit::max(1024)),
+        )
         .route("/machines", get(crate::machines::list))
         .route("/machines/register", post(crate::machines::register))
         .route("/machines/change", post(crate::machines::change))

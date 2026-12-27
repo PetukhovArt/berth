@@ -11,7 +11,7 @@ use crate::registry::tests::{seed_projects, seed_worktree, test_daemon};
 use crate::registry::CreateAgentSpec;
 
 thread_local! {
-    static HUBS: RefCell<Option<(HubClient, HubClient)>> = const { RefCell::new(None) };
+    pub(super) static HUBS: RefCell<Option<(HubClient, HubClient)>> = const { RefCell::new(None) };
 }
 
 pub(super) fn hubs_override() -> Option<RuleHubs> {

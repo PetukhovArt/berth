@@ -12,7 +12,8 @@ use crate::presence::Present;
 use crate::protocol::{
     HubVersion, Peer, BERTH_VERSION, CAPABILITY_APPS, CAPABILITY_MACHINES, CAPABILITY_MODEL_ACCESS,
     CAPABILITY_RULES, CAPABILITY_RULE_CANVAS, CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM,
-    CAPABILITY_STORE, CAPABILITY_WORK_ITEMS, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
+    CAPABILITY_STORE, CAPABILITY_USAGE_V2, CAPABILITY_WORK_ITEMS, HUB_PROTOCOL, PROTOCOL_HEADER,
+    VERSION_HEADER,
 };
 use crate::rights::Me;
 use crate::rules::canvas::{RuleCanvas, CANVAS_RUNS};
@@ -23,6 +24,7 @@ use crate::stream::{RuleSubscription, Subscription};
 use crate::tls::Endpoint;
 use crate::work_items::{WorkItemDetail, WorkItemView};
 use anyhow::{anyhow, bail, Result};
+use berth_core::model_access::usage;
 use berth_core::rules::filter::RuleEvent;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -471,6 +473,36 @@ impl HubClient {
     pub async fn models_lease(&self, ask: &LeaseAsk) -> Result<Lease> {
         Ok(serde_json::from_value(
             self.models_call("POST", "/models/lease", Some(json!(ask)))
+                .await?,
+        )?)
+    }
+
+    async fn usage_call(&self, path: &str, body: Value) -> Result<Value> {
+        let hub = self.probe().await?;
+        if !hub.capabilities.iter().any(|c| c == CAPABILITY_USAGE_V2) {
+            bail!("the hub does not support usage_v2");
+        }
+        self.call("POST", path, Some(body)).await
+    }
+
+    pub async fn usage_ingest(&self, batch: &usage::UsageBatch) -> Result<usage::UsageReceipt> {
+        if !batch.valid() {
+            bail!("invalid usage batch");
+        }
+        let receipt: usage::UsageReceipt =
+            serde_json::from_value(self.usage_call("/models/usage/v2", json!(batch)).await?)?;
+        if receipt.id != batch.id {
+            bail!("usage receipt does not match the batch");
+        }
+        Ok(receipt)
+    }
+
+    pub async fn usage_view(&self, query: &usage::UsageQuery) -> Result<usage::UsageView> {
+        if !query.valid() {
+            bail!("invalid usage query");
+        }
+        Ok(serde_json::from_value(
+            self.usage_call("/models/usage/v2/view", json!(query))
                 .await?,
         )?)
     }

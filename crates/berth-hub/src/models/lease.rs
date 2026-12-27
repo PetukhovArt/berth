@@ -39,6 +39,12 @@ pub struct LeaseAsk {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lease {
     pub lease: String,
+    #[serde(default)]
+    pub member: Option<String>,
+    #[serde(default)]
+    pub workspace: Option<String>,
+    #[serde(default)]
+    pub at: Option<i64>,
     pub account: String,
     pub kind: AccessKind,
     pub api: ModelApi,
@@ -174,6 +180,9 @@ impl Store {
         )?;
         Ok(Lease {
             lease: id,
+            member: Some(member.id.clone()),
+            workspace: policy.workspace.map(|w| w.id),
+            at: Some(at),
             account: account.name,
             kind: account.kind,
             api: account.api,

@@ -107,16 +107,20 @@ impl Daemon {
             None => None,
         };
         let caller = self.store.get_agent(id)?.context("agent not found")?;
-        let created = if kind.is_none() && caller.backend == Backend::Chat {
-            self.spawn_sibling_chat(&caller, &starting_prompt, target)
-                .await?
-        } else {
-            let spec = self.sibling_spec(id, kind, &starting_prompt, target)?;
-            match kind {
-                Some(_) => self.create_agent_by_default(spec).await?,
-                None => self.create_agent(spec).await?,
-            }
-        };
+        let created = crate::model_access::ownership::SPAWNED_BY
+            .scope(id.clone(), async {
+                if kind.is_none() && caller.backend == Backend::Chat {
+                    self.spawn_sibling_chat(&caller, &starting_prompt, target)
+                        .await
+                } else {
+                    let spec = self.sibling_spec(id, kind, &starting_prompt, target)?;
+                    match kind {
+                        Some(_) => self.create_agent_by_default(spec).await,
+                        None => self.create_agent(spec).await,
+                    }
+                }
+            })
+            .await?;
         if let EntityId::Agent(agent) = &created {
             self.broadcast(ServerEvent::AgentSpawned {
                 agent: agent.clone(),

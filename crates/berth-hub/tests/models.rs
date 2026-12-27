@@ -646,3 +646,356 @@ reaction:
     assert_eq!(anns_accounts.rows.len(), 1, "{anns_accounts:?}");
     assert_eq!(input_of(&anns_accounts, Some("corp-gateway")), 150);
 }
+
+mod usage_events {
+    use super::*;
+    use berth_core::model_access::usage::{
+        UsageBatch, UsageBuckets, UsageEvent, UsageQuery, USAGE_VERSION,
+    };
+    use berth_hub::MachineRegistration;
+
+    async fn personal_hub(dir: &Path) -> berth_hub::Hub {
+        serve_with(
+            &dir.join("hub.db"),
+            "127.0.0.1:0".parse().unwrap(),
+            Options {
+                admin_token: Some(ADMIN.into()),
+                personal_hub: true,
+                ..Options::default()
+            },
+        )
+        .await
+        .unwrap()
+    }
+
+    fn batch(member: String, workspace: String) -> UsageBatch {
+        UsageBatch {
+            version: USAGE_VERSION,
+            id: "1".repeat(64),
+            member,
+            workspace,
+            machine: None,
+            lease: None,
+            agent_kind: AgentKind::Claude,
+            events: vec![UsageEvent {
+                origin: "2".repeat(64),
+                at_ms: now_ms(),
+                agent: "3".repeat(64),
+                parent: None,
+                project: None,
+                profile: None,
+                provider: None,
+                model: Some("4".repeat(64)),
+                effort: None,
+                buckets: UsageBuckets {
+                    input: Some(509),
+                    output: Some(10),
+                    cache_read: Some(544),
+                    ..Default::default()
+                },
+                partial: false,
+            }],
+        }
+    }
+
+    fn query(batch: &UsageBatch) -> UsageQuery {
+        UsageQuery {
+            member: batch.member.clone(),
+            workspace: batch.workspace.clone(),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_v1_hub_receives_no_event_batch() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let app = axum::Router::new().route(
+            "/version",
+            axum::routing::get(|| async {
+                axum::Json(serde_json::json!({
+                    "version": "0.29", "protocol": HUB_PROTOCOL,
+                    "accepts": [HUB_PROTOCOL], "capabilities": [CAPABILITY_MODEL_ACCESS]
+                }))
+            }),
+        );
+        let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = HubClient::new(&url, "fixture").unwrap();
+        let events = batch("m-000000000001".into(), "w-000000000001".into());
+        let err = client.usage_ingest(&events).await.unwrap_err();
+        assert!(err.to_string().contains("does not support usage_v2"));
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn personal_retries_and_late_events_survive_restart_and_conflicts_are_sticky() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = personal_hub(dir.path()).await;
+        let url = format!("http://{}", hub.addr);
+        let (token, owner) = person(&url, "owner", "admin").await;
+        let mut original = batch(
+            owner.me().await.unwrap().id,
+            workspace(&owner, "shop").await,
+        );
+        original.agent_kind = AgentKind::Antigravity;
+        let q = query(&original);
+        let mut zero = original.clone();
+        zero.id = "0".repeat(64);
+        zero.events[0].buckets = UsageBuckets {
+            input: Some(0),
+            ..Default::default()
+        };
+        owner.usage_ingest(&zero).await.unwrap();
+        assert!(owner.usage_view(&q).await.unwrap().rows.is_empty());
+        assert_eq!(owner.usage_ingest(&original).await.unwrap().id, original.id);
+        hub.task.abort();
+        let _ = hub.task.await;
+        let hub = personal_hub(dir.path()).await;
+        let owner = HubClient::new(&format!("http://{}", hub.addr), &token).unwrap();
+        for _ in 0..2 {
+            owner.usage_ingest(&original).await.unwrap();
+        }
+        owner.usage_ingest(&zero).await.unwrap();
+        let mut unexpected = serde_json::json!(&original);
+        unexpected["events"][0]["prompt"] = "fixture".into();
+        let rejected = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .post(format!("http://{}/models/usage/v2", hub.addr))
+            .bearer_auth(&token)
+            .header(PROTOCOL_HEADER, HUB_PROTOCOL.to_string())
+            .json(&unexpected)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), 422);
+        let mut late = original.clone();
+        late.id = "5".repeat(64);
+        late.events[0].origin = "6".repeat(64);
+        late.events[0].at_ms -= 1000;
+        late.events[0].partial = true;
+        late.events[0].buckets.output = None;
+        owner.usage_ingest(&late).await.unwrap();
+        let both = owner.usage_view(&q).await.unwrap();
+        assert_eq!(both.rows[0].events, 2);
+        assert_eq!(both.rows[0].buckets.input, Some(1018));
+        assert_eq!(both.rows[0].buckets.output, None);
+        assert_eq!(both.rows[0].buckets.cache_read, Some(1088));
+        assert!(both.partial);
+        let since = UsageQuery {
+            from_ms: Some(original.events[0].at_ms),
+            ..q.clone()
+        };
+        assert_eq!(
+            owner.usage_view(&since).await.unwrap().rows[0].buckets,
+            original.events[0].buckets
+        );
+        let mut conflict = original.clone();
+        conflict.id = "7".repeat(64);
+        conflict.events[0].buckets.input = Some(999);
+        owner.usage_ingest(&conflict).await.unwrap();
+        owner.usage_ingest(&original).await.unwrap();
+        let view = owner.usage_view(&q).await.unwrap();
+        assert_eq!(view.conflicts, 1);
+        assert_eq!(view.rows[0].events, 1);
+        assert_eq!(view.rows[0].buckets, late.events[0].buckets);
+        let mut bad = original.clone();
+        bad.events[0].model = Some("private text".into());
+        assert!(owner.usage_ingest(&bad).await.is_err());
+        bad = original.clone();
+        bad.events[0].at_ms -= 31 * 86_400_000;
+        assert!(owner.usage_ingest(&bad).await.is_err());
+        bad = original.clone();
+        bad.version = 3;
+        assert!(owner.usage_ingest(&bad).await.is_err());
+        bad = original.clone();
+        bad.events = vec![bad.events[0].clone(); 257];
+        assert!(owner.usage_ingest(&bad).await.is_err());
+        hub.task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_broad_query_refuses_to_truncate_and_an_agent_filter_narrows_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = personal_hub(dir.path()).await;
+        let (_, owner) = person(&format!("http://{}", hub.addr), "owner", "admin").await;
+        let mut page = batch(
+            owner.me().await.unwrap().id,
+            workspace(&owner, "shop").await,
+        );
+        let event = page.events[0].clone();
+        let mut pages = Vec::new();
+        for start in [0, 256, 512] {
+            page.id = format!("{start:064x}");
+            page.events = (start..(start + 256).min(513))
+                .map(|n| UsageEvent {
+                    origin: format!("{n:064x}"),
+                    agent: format!("{n:064x}"),
+                    ..event.clone()
+                })
+                .collect();
+            owner.usage_ingest(&page).await.unwrap();
+            pages.push(page.clone());
+        }
+        let mut q = query(&page);
+        assert!(owner
+            .usage_view(&q)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("narrow usage"));
+        q.agent = Some(format!("{:064x}", 512));
+        let view = owner.usage_view(&q).await.unwrap();
+        assert_eq!(view.rows.len(), 1);
+        assert_eq!(view.rows[0].agent, q.agent);
+        assert_eq!(view.rows[0].buckets, event.buckets);
+        for mut conflict in pages.into_iter().rev() {
+            for e in &mut conflict.events {
+                e.buckets.input = Some(510);
+            }
+            owner.usage_ingest(&conflict).await.unwrap();
+            if conflict.events.len() == 1 {
+                let mixed = owner.usage_view(&query(&page)).await.unwrap();
+                assert_eq!(mixed.rows.len(), 512);
+                assert_eq!(mixed.conflicts, 1);
+            }
+        }
+        let conflicts = owner.usage_view(&query(&page)).await.unwrap();
+        assert!(conflicts.partial);
+        assert!(conflicts.rows.is_empty());
+        assert_eq!(conflicts.conflicts, 513);
+        assert_eq!(owner.usage_view(&q).await.unwrap().conflicts, 1);
+        hub.task.abort();
+    }
+
+    async fn register(client: &HubClient, id: &str) -> String {
+        client
+            .register_machine(&MachineRegistration {
+                id: id.into(),
+                name: id.into(),
+                labels: vec![],
+                accepts: vec![],
+                facts: serde_json::json!({}),
+            })
+            .await
+            .unwrap();
+        id.to_owned()
+    }
+
+    #[tokio::test]
+    async fn team_scope_follows_live_policy_and_deduplicates_across_machines_and_leases() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = keyed_hub(dir.path()).await;
+        let (_, admin) = person(&url, "eve", "admin").await;
+        let (_, ann) = person(&url, "ann", "member").await;
+        let (_, bob) = person(&url, "bob", "member").await;
+        let shop = workspace(&admin, "shop").await;
+        let project = project_in(&admin, &shop).await;
+        admin
+            .models_change(&gateway("corp", Some("http://127.0.0.1:9")))
+            .await
+            .unwrap();
+        admin
+            .models_change(&set_secret("corp", &fixture_secret("0019")))
+            .await
+            .unwrap();
+        let ask = ask("corp", Some(&project));
+        let one = ann.models_lease(&ask).await.unwrap().lease;
+        let two = ann.models_lease(&ask).await.unwrap().lease;
+        let mut a = batch(ann.me().await.unwrap().id, shop.clone());
+        assert!(admin
+            .usage_ingest(&batch(admin.me().await.unwrap().id, shop.clone()))
+            .await
+            .is_err());
+        a.lease = Some(one.clone());
+        a.machine = Some(register(&ann, "mc-ann").await);
+        ann.usage_ingest(&a).await.unwrap();
+        a.id = "a".repeat(64);
+        a.lease = Some(two);
+        a.machine = Some(register(&ann, "mc-other").await);
+        ann.usage_ingest(&a).await.unwrap();
+        let q = query(&a);
+        assert!(bob.usage_view(&q).await.is_err());
+        assert!(bob.usage_ingest(&a).await.is_err());
+        let mut b = a.clone();
+        b.machine = Some(register(&bob, "mc-bob").await);
+        assert!(ann.usage_ingest(&b).await.is_err());
+        b.member = bob.me().await.unwrap().id;
+        assert!(bob.usage_ingest(&b).await.is_err());
+        b.lease = Some(bob.models_lease(&ask).await.unwrap().lease);
+        b.events[0].at_ms = now_ms();
+        b.events[0].buckets.input = Some(42);
+        bob.usage_ingest(&b).await.unwrap();
+        assert_eq!(
+            bob.usage_view(&query(&b)).await.unwrap().rows[0]
+                .buckets
+                .input,
+            Some(42)
+        );
+        let mut mismatch = a.clone();
+        mismatch.workspace = workspace(&admin, "other").await;
+        assert!(ann.usage_ingest(&mismatch).await.is_err());
+        assert!(ann.usage_view(&query(&mismatch)).await.is_err());
+        mismatch = a.clone();
+        mismatch.events[0].at_ms -= 60_000;
+        assert!(ann.usage_ingest(&mismatch).await.is_err());
+        ann.models_usage_report(&report(&one, "a1", sonnet(999, 9)))
+            .await
+            .unwrap();
+        let view = ann.usage_view(&q).await.unwrap();
+        assert_eq!(view.rows[0].events, 1);
+        assert_eq!(view.rows[0].buckets.input, Some(509));
+        assert_eq!(admin.usage_view(&q).await.unwrap(), view);
+        let roles = admin
+            .admin_change(&AdminChange::SaveRole {
+                id: None,
+                name: "Usage manager".into(),
+                permissions: vec!["models.manage".into()],
+            })
+            .await
+            .unwrap()
+            .roles;
+        let manager = roles
+            .into_iter()
+            .find(|r| r.name == "Usage manager")
+            .unwrap();
+        admin
+            .admin_change(&AdminChange::SetRole {
+                member: b.member.clone(),
+                role: manager.id,
+            })
+            .await
+            .unwrap();
+        assert_eq!(bob.usage_view(&q).await.unwrap(), view);
+        let denied = bob.usage_view(&query(&b)).await.unwrap_err();
+        assert!(denied.to_string().contains("(403)"), "{denied}");
+        let denied = bob.usage_ingest(&b).await.unwrap_err();
+        assert!(denied.to_string().contains("models.use"), "{denied}");
+        admin
+            .admin_change(&AdminChange::Revoke { member: b.member })
+            .await
+            .unwrap();
+        let revoked = bob.usage_view(&q).await.unwrap_err();
+        assert!(revoked.to_string().contains("(401)"), "{revoked}");
+        assert_eq!(
+            input_of(
+                &ann.models_usage(&grouped(UsageGroup::Account))
+                    .await
+                    .unwrap(),
+                Some("corp")
+            ),
+            999
+        );
+        admin
+            .models_change(&policy(
+                PolicyScope::Workspace(shop),
+                &[AccessKind::Personal],
+            ))
+            .await
+            .unwrap();
+        assert!(ann.usage_ingest(&a).await.is_err());
+        assert!(ann.usage_view(&q).await.is_err());
+        assert!(admin.usage_view(&q).await.is_err());
+    }
+}

@@ -18,11 +18,11 @@
 //! (`crate::cli_title`), and the transcript pass reports Claude's `/rename`
 //! lines, so this loop applies them to the agent and terminal rows as well.
 
-use crate::agent;
 use crate::cli_title;
 use crate::context_fill::{self, ContextReader};
 use crate::metrics::CpuTimes;
 use crate::registry::Daemon;
+pub(crate) use crate::usage::transcript_of;
 use crate::usage::{AgentTranscript, Sweep, UsageTailer};
 use berth_core::{env, AgentId, ContextFill, SessionRef, TerminalId, TokenUsage};
 use std::collections::HashMap;
@@ -41,6 +41,32 @@ const TICK: Duration = Duration::from_secs(5);
 const TOKENS_EVERY: u32 = 3;
 
 pub async fn run(daemon: Arc<Daemon>) {
+    tokio::join!(sample(daemon.clone()), capture_usage(daemon));
+}
+
+async fn capture_usage(daemon: Arc<Daemon>) {
+    let mut interval = tokio::time::interval(TICK);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut after = String::new();
+    loop {
+        tokio::select! {
+            _ = daemon.shutdown.cancelled() => break,
+            _ = interval.tick() => {}
+        }
+        let worker = daemon.clone();
+        after = match tokio::task::spawn_blocking(move || crate::usage::capture(&worker, &after))
+            .await
+        {
+            Ok(Ok(next)) => next,
+            _ => {
+                tracing::warn!("usage capture deferred");
+                String::new()
+            }
+        };
+    }
+}
+
+async fn sample(daemon: Arc<Daemon>) {
     let mut interval = crate::env_interval(env::METRICS_SAMPLE_MS, TICK.as_millis() as u64);
     let mut cpu: Option<CpuTimes> = None;
     let mut tailer = UsageTailer::default();
@@ -224,23 +250,10 @@ fn chat_inputs(daemon: &Daemon) -> Vec<AgentTranscript> {
         .live_sessions()
         .into_iter()
         .filter_map(|(id, session_id)| {
-            let agent = daemon.store.get_agent(&id).ok().flatten()?;
-            let kind = agent.kind.of_chat_row(agent.acp_provider.as_deref());
-            if !agent::transcripts(kind) {
-                return None;
-            }
-            let cwd = daemon
-                .store
-                .get_worktree(&agent.worktree_id)
-                .ok()
-                .flatten()
-                .map(|w| crate::workspace_worktree::launch_dir(&daemon.store, &w))?;
             Some(AgentTranscript {
-                agent: id,
-                kind,
-                cwd,
                 session_id: Some(session_id),
                 hinted: None,
+                ..transcript_of(daemon, &id)?
             })
         })
         .collect()
@@ -266,24 +279,4 @@ fn transcript_inputs(
         .collect();
     inputs.extend(chat);
     inputs
-}
-
-pub(crate) fn transcript_of(daemon: &Daemon, id: &AgentId) -> Option<AgentTranscript> {
-    let agent = daemon.store.get_agent(id).ok().flatten()?;
-    if !agent::transcripts(agent.kind) {
-        return None;
-    }
-    let cwd = daemon
-        .store
-        .get_worktree(&agent.worktree_id)
-        .ok()
-        .flatten()
-        .map(|w| crate::workspace_worktree::launch_dir(&daemon.store, &w))?;
-    Some(AgentTranscript {
-        agent: id.clone(),
-        kind: agent.kind,
-        cwd,
-        session_id: agent.session_id.clone(),
-        hinted: daemon.transcript_path(id),
-    })
 }

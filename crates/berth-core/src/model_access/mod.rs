@@ -1,5 +1,6 @@
 mod cost;
 mod decide;
+pub mod usage;
 
 use std::borrow::Cow;
 use std::fmt;

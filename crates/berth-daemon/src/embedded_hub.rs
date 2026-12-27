@@ -47,22 +47,22 @@ pub(crate) async fn owner(store: &Store, hub: &Hub) -> Result<HubClient> {
     let url = format!("http://{}", hub.addr);
     if let Some(token) = store.embedded_hub_owner()? {
         let client = HubClient::new(&url, &token)?;
-        if client
-            .me()
-            .await
-            .is_ok_and(|me| me.holds(Permission::AdminManage))
-        {
-            return Ok(client);
+        if let Ok(me) = client.me().await {
+            if me.holds(Permission::AdminManage) {
+                crate::model_access::ownership::embedded(store, &me.id);
+                return Ok(client);
+            }
         }
     }
     let (member, token) = HubClient::pair(&url, OWNER).await?;
     HubClient::new(&url, &hub.admin_token)?
         .admin_change(&AdminChange::SetRole {
-            member,
+            member: member.clone(),
             role: OWNER_ROLE.into(),
         })
         .await?;
     store.set_embedded_hub_owner(&token)?;
+    crate::model_access::ownership::embedded(store, &member);
     HubClient::new(&url, &token)
 }
 

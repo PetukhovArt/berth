@@ -15,6 +15,7 @@ mod change;
 mod lease;
 mod secret;
 mod usage;
+pub(crate) mod usage_events;
 pub use change::ModelChange;
 pub(crate) use lease::lease;
 pub use lease::{Lease, LeaseAsk, LEASE_TTL_MS};
@@ -40,13 +41,24 @@ const MODEL_TABLES: &str = "
       rule TEXT, run TEXT, agent_kind TEXT NOT NULL, at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS model_leases_account ON model_leases (account, at);
+    CREATE INDEX IF NOT EXISTS model_leases_scope ON model_leases (member, workspace, account);
     CREATE TABLE IF NOT EXISTS model_usage (
       lease TEXT NOT NULL, session TEXT NOT NULL, model TEXT NOT NULL,
       input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0,
       cache_read INTEGER NOT NULL DEFAULT 0, cache_write_5m INTEGER NOT NULL DEFAULT 0,
       cache_write_1h INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
       PRIMARY KEY (lease, session, model));
-    CREATE INDEX IF NOT EXISTS model_usage_updated ON model_usage (updated_at);";
+    CREATE INDEX IF NOT EXISTS model_usage_updated ON model_usage (updated_at);
+    CREATE TABLE IF NOT EXISTS model_usage_events (
+      member TEXT NOT NULL, workspace TEXT NOT NULL, kind TEXT NOT NULL, origin TEXT NOT NULL,
+      at INTEGER NOT NULL, last_at INTEGER NOT NULL, account TEXT, agent TEXT, parent TEXT,
+      project TEXT, provider TEXT, model TEXT, profile TEXT, effort TEXT,
+      input INTEGER, output INTEGER, cache_read INTEGER, cache_write_5m INTEGER,
+      cache_write_1h INTEGER, reasoning INTEGER, partial INTEGER NOT NULL,
+      conflict INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (member, workspace, kind, origin));
+    CREATE INDEX IF NOT EXISTS usage_scope ON model_usage_events (member, workspace, at);
+    CREATE INDEX IF NOT EXISTS usage_expiry ON model_usage_events (last_at);";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

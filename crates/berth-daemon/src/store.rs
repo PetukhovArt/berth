@@ -715,6 +715,74 @@ const MIGRATIONS: &[&str] = &[
       PRIMARY KEY (session_id, seq)
     );
     ",
+    "
+    CREATE TABLE usage_cursors (
+      source TEXT PRIMARY KEY,
+      hub TEXT NOT NULL,
+      member TEXT NOT NULL,
+      workspace TEXT NOT NULL,
+      revision TEXT NOT NULL,
+      cursor TEXT NOT NULL,
+      partial INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX usage_cursors_age ON usage_cursors(updated_at);
+    CREATE INDEX usage_cursors_scope ON usage_cursors(hub,member,source);
+    CREATE TABLE usage_outbox (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      source TEXT NOT NULL REFERENCES usage_cursors(source),
+      payload TEXT NOT NULL,
+      events INTEGER NOT NULL,
+      oldest_ms INTEGER NOT NULL,
+      ready_ms INTEGER NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX usage_outbox_source ON usage_outbox(source,events);
+    CREATE INDEX usage_outbox_ready ON usage_outbox(ready_ms);
+    CREATE INDEX usage_outbox_age ON usage_outbox(oldest_ms);
+    ",
+    "
+    CREATE TABLE usage_identities (
+      personal INTEGER PRIMARY KEY CHECK (personal IN (0,1)),
+      hub TEXT NOT NULL,
+      member TEXT NOT NULL CHECK (length(member)=14 AND member LIKE 'm-%'),
+      machine TEXT CHECK (length(machine)<=64 AND machine LIKE 'mc-%')
+    );
+    CREATE TABLE usage_owners (
+      agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      from_ms INTEGER NOT NULL,
+      until_ms INTEGER,
+      hub TEXT NOT NULL,
+      member TEXT NOT NULL,
+      workspace TEXT NOT NULL,
+      project TEXT NOT NULL,
+      parent TEXT,
+      agent_kind TEXT NOT NULL,
+      provider TEXT,
+      machine TEXT,
+      lease TEXT CHECK (length(lease)=19 AND lease LIKE 'ml-%'
+                        AND substr(lease,4) NOT GLOB '*[^0-9a-f]*'),
+      PRIMARY KEY (agent_id, from_ms),
+      CHECK ((machine IS NULL) = (lease IS NULL))
+    );
+    CREATE INDEX usage_owners_age ON usage_owners(until_ms);
+    ",
+    "
+    ALTER TABLE usage_cursors ADD COLUMN message_origins INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE usage_message_origins (
+      source TEXT NOT NULL REFERENCES usage_cursors(source) ON DELETE CASCADE,
+      fingerprint BLOB NOT NULL CHECK(length(fingerprint) = 32),
+      at_ms INTEGER NOT NULL,
+      PRIMARY KEY (source, fingerprint)
+    );
+    CREATE INDEX usage_message_age ON usage_message_origins(at_ms);
+    CREATE TRIGGER usage_message_add AFTER INSERT ON usage_message_origins BEGIN
+      UPDATE usage_cursors SET message_origins = message_origins + 1 WHERE source = NEW.source;
+    END;
+    CREATE TRIGGER usage_message_remove AFTER DELETE ON usage_message_origins BEGIN
+      UPDATE usage_cursors SET message_origins = message_origins - 1 WHERE source = OLD.source;
+    END;
+    ",
 ];
 
 pub struct Store {
@@ -2486,6 +2554,95 @@ mod tests {
         for suffix in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{}", path.display(), suffix));
         }
+    }
+
+    #[test]
+    fn usage_owner_upgrade_retries_without_claiming_existing_agents() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("daemon.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE usage_identities"))
+            .unwrap();
+        for migration in &MIGRATIONS[..before] {
+            conn.execute_batch(migration).unwrap();
+        }
+        conn.pragma_update(None, "user_version", before as i64)
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO projects(id,name,repo_path,created_at,workspace_id)
+             VALUES ('p','project','repo',0,'default');
+             INSERT INTO worktrees(id,project_id,path,branch,created_at)
+             VALUES ('w','p','tree','main',0);
+             INSERT INTO agents(id,worktree_id,name,created_at) VALUES('a','w','existing',0);
+             CREATE TABLE usage_owners (id TEXT);",
+        )
+        .unwrap();
+        drop(conn);
+        assert!(Store::open(&path).is_err());
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch("DROP TABLE usage_owners")
+            .unwrap();
+        let store = Store::open(&path).unwrap();
+        let id = AgentId("a".into());
+        assert_eq!(store.get_agent(&id).unwrap().unwrap().name, "existing");
+        let claimed: i64 = store
+            .conn()
+            .query_row("SELECT COUNT(*) FROM usage_owners", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(claimed, 0);
+    }
+
+    #[test]
+    fn usage_messages_upgrade_preserves_cursors_and_retries_after_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("daemon.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE usage_message_origins"))
+            .unwrap();
+        for migration in &MIGRATIONS[..before] {
+            conn.execute_batch(migration).unwrap();
+        }
+        conn.pragma_update(None, "user_version", before as i64)
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO usage_cursors(source,hub,member,workspace,revision,cursor,partial,updated_at)
+             VALUES ('source','hub','member','workspace','revision','cursor',1,0);
+             CREATE TABLE usage_message_origins (id TEXT);",
+        ).unwrap();
+        drop(conn);
+        assert!(Store::open(&path).is_err());
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch("DROP TABLE usage_message_origins")
+            .unwrap();
+        let store = Store::open(&path).unwrap();
+        let db = store.conn();
+        let saved: (String, i64, bool) = db
+            .query_row(
+                "SELECT cursor, message_origins, partial FROM usage_cursors WHERE source='source'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(saved, ("cursor".to_owned(), 0, true));
+        db.execute_batch(
+            "INSERT INTO usage_message_origins VALUES ('source', zeroblob(32), 0);
+             DELETE FROM usage_cursors WHERE source='source';",
+        )
+        .unwrap();
+        assert_eq!(
+            db.query_row("SELECT COUNT(*) FROM usage_message_origins", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
     }
 
     #[test]

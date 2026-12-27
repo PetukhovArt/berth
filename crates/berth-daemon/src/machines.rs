@@ -154,6 +154,9 @@ async fn register_on(
 ) -> Result<MachineView> {
     let registration = registration(daemon, config, hub_key).await?;
     let view = hub.register_machine(&registration).await?;
+    if hub_key != crate::embedded_hub::KEY && registration.id == view.id {
+        crate::model_access::ownership::registered(&daemon.store, hub_key, &view.id, &view.owner);
+    }
     crate::reach::probe_later(view.probe.clone());
     Ok(view)
 }

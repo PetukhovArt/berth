@@ -12,10 +12,11 @@ pub const CAPABILITY_STORE: &str = "store";
 pub const CAPABILITY_RULE_EDIT: &str = "rule_edit";
 pub const CAPABILITY_RULE_STREAM: &str = "rule_stream";
 pub const CAPABILITY_MODEL_ACCESS: &str = "model_access";
+pub const CAPABILITY_USAGE_V2: &str = "usage_v2";
 pub const CAPABILITY_MACHINES: &str = "machines";
 pub const CAPABILITY_APPS: &str = "apps";
 pub const CAPABILITY_WORK_ITEMS: &str = "work_items";
-pub(crate) const CAPABILITIES: [&str; 10] = [
+pub(crate) const CAPABILITIES: [&str; 11] = [
     CAPABILITY_ORG,
     CAPABILITY_RULES,
     CAPABILITY_RULE_CANVAS,
@@ -23,6 +24,7 @@ pub(crate) const CAPABILITIES: [&str; 10] = [
     CAPABILITY_RULE_EDIT,
     CAPABILITY_RULE_STREAM,
     CAPABILITY_MODEL_ACCESS,
+    CAPABILITY_USAGE_V2,
     CAPABILITY_MACHINES,
     CAPABILITY_APPS,
     CAPABILITY_WORK_ITEMS,

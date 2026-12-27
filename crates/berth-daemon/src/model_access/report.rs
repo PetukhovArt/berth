@@ -7,7 +7,7 @@ use berth_core::ModelTokens;
 use berth_hub::{UsageReport, USAGE_MODELS_MAX};
 use rusqlite::params;
 
-use super::{client_of, hubs};
+use super::{client_of, delivery, epoch_ms, hubs, RuleHubs};
 use crate::registry::Daemon;
 use crate::store::Store;
 
@@ -86,11 +86,10 @@ fn mark(store: &Store, sent: &Pending) -> Result<()> {
     Ok(())
 }
 
-pub(super) async fn report_once(store: &Store) -> Result<usize> {
-    let hubs = hubs();
+async fn report_once(store: &Store, hubs: &RuleHubs) -> Result<usize> {
     let mut sent = 0;
     for batch in pending(store)? {
-        let Some(client) = client_of(&hubs, &batch.hub_key) else {
+        let Some(client) = client_of(hubs, &batch.hub_key) else {
             continue;
         };
         let session = usage_session(&batch.session);
@@ -118,13 +117,25 @@ pub(super) async fn report_once(store: &Store) -> Result<usize> {
 impl Daemon {
     pub(crate) async fn run_usage_reports(self: Arc<Self>) {
         let mut interval = tokio::time::interval(EVERY);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
                 _ = self.shutdown.cancelled() => break,
                 _ = interval.tick() => {}
             }
-            if let Err(e) = report_once(&self.store).await {
-                tracing::debug!(error = %format!("{e:#}"), "reporting team usage failed");
+            let destinations = hubs();
+            let (legacy, events) = tokio::join!(
+                tokio::time::timeout(EVERY, report_once(&self.store, &destinations)),
+                tokio::time::timeout(
+                    EVERY,
+                    delivery::deliver(&self.store, &destinations, epoch_ms())
+                ),
+            );
+            if !matches!(legacy, Ok(Ok(_))) {
+                tracing::debug!("reporting team usage failed or timed out");
+            }
+            if !matches!(events, Ok(Ok(()))) {
+                tracing::warn!("usage event delivery deferred");
             }
         }
     }

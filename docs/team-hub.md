@@ -563,6 +563,23 @@ no Workspace. A role with `models.manage` reads every member's rows, or its own 
 else always gets only their own, and the answer says so with `mine`. The numbers attribute spend to an
 account, rule, Workspace or member. The bill is the vendor's or the gateway's.
 
+Hubs that list `usage_v2` at `GET /version` also accept separate event batches at
+`POST /models/usage/v2`. The client checks this capability before sending. Each batch holds up to
+256 measurements with opaque identifiers. The Hub counts an origin once per member, Workspace and
+Agent Kind, even across Machines and Leases. Conflicting positive counts exclude that origin from
+totals. The receipt names the committed batch. These totals stay separate from the running totals above.
+
+On a team Hub, the sender needs a registered Machine of their own and a Lease for that Workspace
+and Agent Kind covering the event time. The embedded personal Hub accepts its signed-in owner's
+events without a Lease. `POST /models/usage/v2/view` checks current policy and permissions before
+grouping events for one member and Workspace. Only team managers with `models.manage` can read
+another member's data. Narrow the time window or specify an Agent if a query exceeds 512 groups.
+Input excludes cache. Reasoning is part of output. Missing counts remain unknown.
+
+The event window is 30 days, with up to five minutes of clock skew into the future. Expired
+events are hidden immediately and pruned in batches on ingestion. Above 100,000 retained events
+per member or 1,000,000 per Hub the entire batch rolls back and the Hub returns HTTP 503.
+
 ## Cloud sandboxes
 
 A team hub can run an Agent in a cloud sandbox: a Linux box the hub creates for one placed Agent and

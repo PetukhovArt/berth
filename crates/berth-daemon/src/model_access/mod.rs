@@ -1,6 +1,8 @@
 mod cache;
+pub(crate) mod delivery;
 mod dispatch;
 mod lease;
+pub(crate) mod ownership;
 mod report;
 #[cfg(test)]
 mod tests;
@@ -119,10 +121,14 @@ fn ask_of(agent_kind: AgentKind, model: Option<&str>, access: Option<Requested>)
 
 pub(crate) enum Access {
     Personal,
-    Leased(Leased),
+    Leased(Box<Leased>),
 }
 
 impl Access {
+    fn leased(leased: Leased) -> Self {
+        Self::Leased(Box::new(leased))
+    }
+
     pub(crate) fn hold_for(&self, agent: &AgentId) {
         if let Access::Leased(leased) = self {
             leased.hold_for(agent);
@@ -130,10 +136,11 @@ impl Access {
     }
 
     pub(crate) fn record_for(&self, store: &Store, agent: &AgentId) -> Result<()> {
-        match self {
-            Access::Personal => Ok(()),
-            Access::Leased(leased) => leased.record_for(store, agent),
+        if let Access::Leased(leased) = self {
+            leased.record_for(store, agent)?;
         }
+        ownership::launch(store, agent, self);
+        Ok(())
     }
 }
 
@@ -145,7 +152,7 @@ pub(crate) async fn gate(
     access: Option<&str>,
 ) -> Result<Access> {
     if let Some(leased) = dispatch::take_for_dispatch(agent_kind, model).await {
-        return Ok(Access::Leased(leased?));
+        return Ok(Access::leased(leased?));
     }
     let requested = access
         .map(str::trim)
@@ -156,7 +163,7 @@ pub(crate) async fn gate(
     let hub = client_of(&hubs, &hub_key);
     let Some(cached) = cache::cached(store, &hub_key)? else {
         return match requested {
-            Some(Requested::Account(name)) => Ok(Access::Leased(
+            Some(Requested::Account(name)) => Ok(Access::leased(
                 lease::take(store, hub, &hub_key, &project, &name, agent_kind, model).await?,
             )),
             _ => Ok(Access::Personal),
@@ -169,7 +176,7 @@ pub(crate) async fn gate(
     );
     match choice {
         Ok(Choice::Personal) => Ok(Access::Personal),
-        Ok(Choice::Account(account)) => Ok(Access::Leased(
+        Ok(Choice::Account(account)) => Ok(Access::leased(
             lease::take(
                 store,
                 hub,
