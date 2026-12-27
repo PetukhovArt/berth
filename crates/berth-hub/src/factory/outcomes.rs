@@ -130,6 +130,11 @@ impl FactoryWatch<'_> {
         remote: &str,
         created: i64,
     ) -> Result<Option<(String, String)>> {
+        let latest_placement = if self.created_at.contains('.') {
+            created
+        } else {
+            created + 999
+        };
         Ok(db.query_row(
             "WITH intake AS (
                 SELECT l.run, l.n, r.rule, r.status, r.owner,
@@ -148,12 +153,14 @@ impl FactoryWatch<'_> {
             JOIN rules placement ON placement.id = r.rule AND placement.status = 'live'
             JOIN rule_versions v ON v.rule = r.rule AND v.version = r.version
             JOIN machine_work m ON m.run = r.id AND m.requester = r.owner
+            JOIN audit placed ON placed.target = m.id AND placed.actor = m.requester
+              AND placed.action = 'agent.placed' AND placed.at <= ?11
             JOIN projects p ON p.id = json_extract(m.payload,'$.project.id')
             WHERE i.owner = ?2 AND json_extract(i.binding,'$.workspace') = ?3
               AND i.status IN ('live','done') AND r.status IN ('live','done')
               AND json_extract(i.binding,'$.forge') = ?4
               AND json_extract(i.binding,'$.revision') = json_extract(v.ast,'$.trigger.source.blueprint.revision')
-              AND p.remote = ?5 AND m.created_at <= ?6
+              AND p.remote = ?5
               AND m.status = 'done' AND length(json_extract(m.result,'$.agent')) > 0
               AND json_extract(m.payload,'$.branch') = 'factory/' || ?1
               AND coalesce(json_extract(m.payload,'$.base'), ?10) = ?7
@@ -167,9 +174,10 @@ impl FactoryWatch<'_> {
                     OR json_extract(delivery.result,'$.report.merge_request.forge') IS NOT ?9))
               AND NOT EXISTS (SELECT 1 FROM work_item_log later WHERE later.key = ?1
                 AND later.n > i.n AND (later.kind = 'run_stopped'
-                  OR (later.kind = 'moved' AND later.from_state = 'closed')))
+                  OR (later.kind = 'moved' AND (later.from_state = 'closed'
+                    OR (later.to_state = 'closed' AND later.at < ?6)))))
             LIMIT 1",
-            params![self.key, member, self.workspace, self.project.project, remote, created, self.target, self.number as i64, json!(self.project.kind).as_str(), self.default_branch],
+            params![self.key, member, self.workspace, self.project.project, remote, created, self.target, self.number as i64, json!(self.project.kind).as_str(), self.default_branch, latest_placement],
             |r| Ok((r.get(0)?, r.get(1)?)),
         ).optional()?)
     }

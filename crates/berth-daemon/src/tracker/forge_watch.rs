@@ -506,9 +506,9 @@ async fn watch_one(
     open: &Open,
     emit: &Emitter,
 ) -> Result<()> {
-    let (observation, returned, canvas) = observe(store, hub, login, open).await?;
     let key = open.target.key();
-    let before = remembered(store, &key)?.unwrap_or_default();
+    let before = track(store, &key, &open.target)?;
+    let (observation, returned, canvas) = observe(store, hub, login, open).await?;
     let mut events = merge_watch::observed_events(&open.target, &observation, &before.seen);
     for review in returned {
         if !before.reviews.contains(&review.review) {
@@ -548,7 +548,7 @@ async fn watch_one(
     keep(store, &key, &open.target, &next)
 }
 
-pub(super) fn remembered(store: &Store, key: &str) -> Result<Option<Memory>> {
+pub(super) fn track(store: &Store, key: &str, target: &MergeRequestRef) -> Result<Memory> {
     let raw: Option<String> = store
         .conn()
         .query_row(
@@ -557,7 +557,12 @@ pub(super) fn remembered(store: &Store, key: &str) -> Result<Option<Memory>> {
             |r| r.get(0),
         )
         .optional()?;
-    Ok(raw.and_then(|raw| serde_json::from_str(&raw).ok()))
+    if let Some(memory) = raw.and_then(|raw| serde_json::from_str(&raw).ok()) {
+        return Ok(memory);
+    }
+    let memory = Memory::default();
+    keep(store, key, target, &memory)?;
+    Ok(memory)
 }
 
 pub(super) fn keep(
@@ -579,13 +584,13 @@ pub(super) fn keep(
     Ok(())
 }
 
-pub(super) fn watched(store: &Store, connector: &str) -> Result<Vec<(String, String, u64)>> {
+pub(super) fn watched(store: &Store, scope: &str) -> Result<Vec<(String, String, u64)>> {
     let conn = store.conn();
     let mut st = conn.prepare(
-        "SELECT key, project, number FROM forge_merge_requests WHERE key LIKE ?1 || '/%'",
+        "SELECT key, project, number FROM forge_merge_requests WHERE instr(key, ?1 || '/') = 1",
     )?;
     let rows = st
-        .query_map([connector], |r| {
+        .query_map([scope], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as u64))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

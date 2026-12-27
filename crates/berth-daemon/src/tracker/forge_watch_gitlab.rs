@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::Result;
+use berth_core::git_remote::GitRemote;
 use berth_core::merge_watch::{
     self, MergeRequestRef, MergeRequestState, Observation, PipelineRun, Seen, Thread, ThreadNote,
 };
@@ -11,7 +12,7 @@ use berth_core::watcher::Emitter;
 use berth_core::watcher::{EventKind, MergeRequestMerged, Returned};
 use serde_json::Value;
 
-use super::forge_watch::{forget, keep, remembered, text, watched, work_item_of, Memory};
+use super::forge_watch::{forget, keep, text, track, watched, work_item_of, Memory};
 use super::Gitlab;
 use crate::store::Store;
 
@@ -39,17 +40,16 @@ fn checkouts(store: &Store) -> Result<Vec<PathBuf>> {
     Ok(rows.into_iter().map(PathBuf::from).collect())
 }
 
-async fn checkout_of(store: &Store, project: &str) -> Option<PathBuf> {
+async fn checkout_of(store: &Store, project: &TrackerProject) -> Option<PathBuf> {
+    let host = project.bare_host()?;
     for dir in checkouts(store).ok()? {
         let Ok(remote) = crate::git::git(&dir, &["remote", "get-url", "origin"]).await else {
             continue;
         };
-        if let Some(crate::merge_request::Forge::Gitlab { project: found }) =
-            crate::merge_request::forge_of(&remote)
+        if GitRemote::parse(&remote)
+            .is_some_and(|found| found.host == host && found.path == project.project)
         {
-            if found == project {
-                return Some(dir);
-            }
+            return Some(dir);
         }
     }
     None
@@ -58,7 +58,7 @@ async fn checkout_of(store: &Store, project: &str) -> Option<PathBuf> {
 pub(super) async fn poll_bound(store: &Store, emit: &Emitter) -> Result<()> {
     for project in bound_projects(store)? {
         let lab = super::gitlab_of(&project).await?;
-        let returned = match checkout_of(store, &project.project).await {
+        let returned = match checkout_of(store, &project).await {
             Some(dir) => match crate::merge_request::process_status(&dir).await {
                 Ok(statuses) => statuses,
                 Err(e) => {
@@ -111,7 +111,7 @@ pub(crate) async fn poll(
             project: project.to_owned(),
             number: iid,
         };
-        open_now.insert(target.key());
+        open_now.insert(iid);
         let status = statuses
             .and_then(Value::as_array)
             .and_then(|all| all.iter().find(|s| s["iid"].as_u64() == Some(iid)));
@@ -119,8 +119,8 @@ pub(crate) async fn poll(
             tracing::debug!(merge_request = %target.key(), error = %e, "reading a GitLab merge request failed");
         }
     }
-    for (key, watched_project, iid) in watched(store, CONNECTOR)? {
-        if watched_project != project || open_now.contains(&key) {
+    for (key, watched_project, iid) in watched(store, &forge.to_string())? {
+        if watched_project != project || open_now.contains(&iid) {
             continue;
         }
         let mr = lab.read(&mr_path(project, iid)).await?;
@@ -291,9 +291,9 @@ async fn watch_one(
     status: Option<&Value>,
     emit: &Emitter,
 ) -> Result<()> {
+    let key = format!("{}/{}", watch.forge, target.number);
+    let before = track(store, &key, target)?;
     let observation = observe(store, watch, target).await?;
-    let key = target.key();
-    let before = remembered(store, &key)?.unwrap_or_default();
     let mut events = merge_watch::observed_events(target, &observation, &before.seen);
     let mut reviews: BTreeSet<String> = before.reviews.clone();
     if let Some(returned) = returned_of(target, &observation.source_branch, status) {

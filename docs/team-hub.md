@@ -454,9 +454,13 @@ carry neither measurement. The Hub leaves both empty and keeps the coordinator's
 
 On the embedded hub, `GET /factory` includes `merged` for a Work Item when the signed-in owner's
 GitHub or GitLab watcher saw the same merge request open and then merged. It must come from the
-bound Project's `factory/<key>` branch after the Blueprint placed an Agent there. Both observations
+bound Project's `factory/<key>` branch. Its creation time must fall between Agent placement on a
+Machine and Work Item closure, at the precision the forge reports. Queue time does not count.
+The watcher can confirm the merge after closure. Both observations
 must target the Blueprint's explicit base branch or, when omitted, the repository's default branch
 reported by the forge. GitLab confirmation requires HTTPS and matching Project metadata.
+The watcher tracks each GitLab host separately. After upgrade, it must see a request open on its
+host before it can confirm delivery. Access to CI details is optional on both forges.
 Stopped or abandoned runs and disabled rules cannot receive new evidence. Disabling a rule after
 confirmation keeps the result. A new ticket intake clears it, even if the Work Item never closed.
 
