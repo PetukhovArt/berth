@@ -682,7 +682,13 @@ impl Store {
         let settled = format!("The plan card was answered {}: {verdict}.", origin(source));
         let event = self.post(&card.channel, &card.owner, KIND_SETTLED, &settled, &tags)?;
         out.push(event);
-        work_items::note(&self.db, work_item, "answered", None, json!(answer))?;
+        work_items::note(
+            &self.db,
+            work_item,
+            work_items::ANSWERED,
+            None,
+            json!(answer),
+        )?;
         for change in &answer.overrides {
             work_items::note(
                 &self.db,

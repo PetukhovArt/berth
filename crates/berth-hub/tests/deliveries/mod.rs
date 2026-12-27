@@ -117,7 +117,8 @@ impl Stand {
 
     async fn walk_single(&mut self, key: &str, id: &str) -> QueuedWork {
         let work = self.take(key, id).await;
-        self.receipt(&work, &format!("lead-{key}-{id}"), None, 1).await;
+        self.receipt(&work, &format!("lead-{key}-{id}"), None, 1)
+            .await;
         self.role(&work, "jig:triage", RolePhase::Ended, Some(ready()))
             .await;
         self.role(&work, "jig:planner", RolePhase::Ended, Some(planned()))
@@ -405,7 +406,15 @@ async fn answers_late_answers_and_retries_are_separate_facts() {
     let plan = s.work().await;
     s.receipt(&plan, "c", Some(planned()), 1).await;
     s.settles(KEY, "plan").await;
-    let seq = s.client.work_item(KEY).await.unwrap().item.card.unwrap().seq;
+    let seq = s
+        .client
+        .work_item(KEY)
+        .await
+        .unwrap()
+        .item
+        .card
+        .unwrap()
+        .seq;
     s.answer(KEY, "approve").await;
     s.settles(KEY, "examine").await;
     let late = [vec!["e".into(), seq.to_string()]];

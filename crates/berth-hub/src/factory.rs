@@ -13,10 +13,12 @@ use serde_json::{json, Value};
 
 use crate::rights::{authorize, Permission, Refusal};
 use crate::server::{Reply, Shared};
-use crate::store::now_ms;
+use crate::store::{now_ms, Store};
 use crate::work_items::{view_rows, WorkItemView, SELECT_VIEW};
 
+mod analytics;
 mod outcomes;
+pub use analytics::{Delivery, FailedStage};
 pub use outcomes::{FactoryWatch, Merged};
 
 const EXPORT_EVERY: Duration = Duration::from_secs(60);
@@ -97,6 +99,10 @@ pub struct FactoryView {
     pub items: Vec<FactoryItem>,
     pub roles: Vec<RoleBaseline>,
     pub outliers: Vec<Outlier>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deliveries: Option<Vec<Delivery>>,
+    #[serde(default)]
+    pub deliveries_truncated: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -366,21 +372,27 @@ fn progress(db: &Connection, items: &mut [FactoryItem]) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn factory_view(db: &Connection, viewer: &str) -> Result<FactoryView> {
-    let (roles, outliers) = baselines(&samples(db)?);
+fn factory_view(store: &Store, viewer: &str) -> Result<FactoryView> {
+    let db = &store.db;
+    let samples = samples(db)?;
+    let (roles, outliers) = baselines(&samples);
     let mut items = items(db, Some(viewer))?;
     progress(db, &mut items)?;
+    let (deliveries, deliveries_truncated) =
+        analytics::deliveries(db, viewer, &samples, store.personal_hub)?;
     Ok(FactoryView {
         items,
         roles,
         outliers,
+        deliveries: Some(deliveries),
+        deliveries_truncated,
     })
 }
 
 pub(crate) async fn view(State(s): State<Shared>, headers: HeaderMap) -> Reply {
     let store = s.store.lock().unwrap();
     let viewer = authorize(&store, &headers, Permission::RulesWrite)?;
-    let view = factory_view(&store.db, viewer.actor().0).map_err(Refusal::Internal)?;
+    let view = factory_view(&store, viewer.actor().0).map_err(Refusal::Internal)?;
     Ok(Json(json!(view)))
 }
 

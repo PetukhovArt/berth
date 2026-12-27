@@ -183,32 +183,49 @@ impl FactoryWatch<'_> {
     }
 }
 
+pub(super) fn confirmed(db: &Connection, viewer: &str) -> Result<BTreeMap<String, Merged>> {
+    Ok(verified(db, Some(viewer))?
+        .into_iter()
+        .map(|(_, merged, _)| (merged.run.clone(), merged))
+        .collect())
+}
+
 pub(super) fn merges(db: &Connection, viewer: Option<&str>) -> Result<BTreeMap<String, Merged>> {
+    Ok(verified(db, viewer)?
+        .into_iter()
+        .filter(|(_, _, current)| *current)
+        .map(|(key, merged, _)| (key, merged))
+        .collect())
+}
+
+fn verified(db: &Connection, viewer: Option<&str>) -> Result<Vec<(String, Merged, bool)>> {
     let mut st = db.prepare(
-        "SELECT m.key, json_set(m.detail, '$.run', m.run) FROM work_item_log m
-         JOIN work_item_log i ON i.key = m.key AND i.run = m.run AND i.kind = 'run_started'
-         WHERE m.kind = 'forge_merged'
-           AND i.n = (SELECT l.n FROM work_item_log l
+        "SELECT m.key, json_set(m.detail, '$.run', m.run),
+           i.n IS (SELECT l.n FROM work_item_log l
              JOIN rule_runs r ON r.id = l.run
              LEFT JOIN rule_versions v ON v.rule = r.rule AND v.version = r.version
              WHERE l.key = m.key AND l.kind = 'run_started'
                AND (v.ast IS NULL OR json_extract(v.ast, '$.trigger.on') = 'tracker.issue_taken')
              ORDER BY l.n DESC LIMIT 1)
+           AND NOT EXISTS (SELECT 1 FROM work_item_log l WHERE l.key = m.key AND l.n > m.n
+             AND l.kind = 'moved' AND l.from_state = 'closed')
+         FROM work_item_log m
+         JOIN work_item_log i ON i.key = m.key AND i.run = m.run AND i.kind = 'run_started'
+         WHERE m.kind = 'forge_merged'
            AND (?1 IS NULL OR EXISTS (SELECT 1 FROM rule_runs r WHERE r.id = m.run AND r.owner = ?1))
            AND EXISTS (SELECT 1 FROM work_item_log o WHERE o.key = m.key AND o.run = m.run
              AND o.n > i.n AND o.n < m.n AND o.kind = 'forge_opened'
              AND json_extract(o.detail,'$.verified') = 1
              AND json_extract(o.detail,'$.fingerprint') = json_extract(m.detail,'$.fingerprint'))
-           AND NOT EXISTS (SELECT 1 FROM work_item_log l WHERE l.key = m.key AND l.n > m.n
-             AND (l.kind IN ('forge_ambiguous','forge_merged')
-               OR (l.kind = 'moved' AND l.from_state = 'closed')))",
+           AND NOT EXISTS (SELECT 1 FROM work_item_log l WHERE l.key = m.key AND l.run = m.run
+             AND l.n > m.n AND l.kind IN ('forge_ambiguous','forge_merged'))",
     )?;
     let mut rows = st.query([viewer])?;
-    let mut merges = BTreeMap::new();
+    let mut found = Vec::new();
     while let Some(row) = rows.next()? {
         if let Ok(merged) = serde_json::from_str(&row.get::<_, String>(1)?) {
-            merges.insert(row.get(0)?, merged);
+            found.push((row.get(0)?, merged, row.get(2)?));
         }
     }
-    Ok(merges)
+    Ok(found)
 }
