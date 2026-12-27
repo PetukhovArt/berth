@@ -1,6 +1,6 @@
 use super::*;
 use berth_core::blueprint::SessionMode;
-use berth_hub::{QueuedWork, RolePhase, RoleSignal, KIND_ANSWER};
+use berth_hub::{FactoryActor, QueuedWork, RolePhase, RoleSignal, KIND_ANSWER};
 use std::path::PathBuf;
 
 struct Stand {
@@ -476,7 +476,10 @@ async fn a_manual_retry_is_not_an_automatic_one() {
     }
     s.receipt(&work, "a", None, 1).await;
     assert_eq!(s.delivery(KEY).await["automatic_retries"], 2);
-    s.client.retry_work_item(KEY).await.unwrap();
+    s.client
+        .retry_work_item(KEY, FactoryActor::Unknown)
+        .await
+        .unwrap();
     s.work().await;
     assert_eq!(s.delivery(KEY).await["automatic_retries"], 2);
 }
@@ -564,7 +567,10 @@ async fn a_retry_or_a_decision_without_a_known_author_is_not_an_owner_action() {
     let unknown = json!({"interventions":null,"interventions_gap":"actor_unknown",
         "recorded_interventions":0});
     assert_eq!(s.delivery(KEY).await["interventions"], 0);
-    s.client.retry_work_item(KEY).await.unwrap();
+    s.client
+        .retry_work_item(KEY, FactoryActor::Unknown)
+        .await
+        .unwrap();
     let work = s.work().await;
     s.receipt(&work, "b", Some(ready()), 1).await;
     let plan = s.work().await;
@@ -576,8 +582,18 @@ async fn a_retry_or_a_decision_without_a_known_author_is_not_an_owner_action() {
     s.prompts_observed = Some(true);
     s.walk_single(KEY, "1").await;
     assert_eq!(s.delivery(KEY).await["interventions"], 0);
-    s.client.decide_work_item(KEY, "use blue").await.unwrap();
-    assert_facts(&s.delivery(KEY).await, unknown);
+    let decide = |by| s.client.decide_work_item(KEY, "use blue", by);
+    decide(FactoryActor::Agent).await.unwrap();
+    decide(FactoryActor::Automatic).await.unwrap();
+    assert_eq!(s.delivery(KEY).await["interventions"], 0);
+    decide(FactoryActor::Owner).await.unwrap();
+    assert_eq!(s.delivery(KEY).await["interventions"], 1);
+    decide(FactoryActor::Unknown).await.unwrap();
+    assert_facts(
+        &s.delivery(KEY).await,
+        json!({"interventions":null,"interventions_gap":"actor_unknown",
+            "recorded_interventions":1}),
+    );
 }
 
 #[tokio::test]
@@ -641,6 +657,12 @@ async fn a_period_of_mixed_deliveries_reads_the_same_twice() {
     s.role(&work, "jig:triage", RolePhase::Ended, None).await;
     assert!(s.observe("org/app#3", 43, true));
     s.walk_single("org/app#4", "1").await;
+    let steered = s.walk_single("org/app#6", "1").await;
+    for id in ["c1", "c2"] {
+        s.action(id, json!({"work":steered.id}), "message", "owner")
+            .await;
+    }
+    assert!(s.observe("org/app#6", 46, true));
     s.walk_single("org/app#5", "1").await;
     assert!(s.observe("org/app#5", 45, true));
     let month = 30 * 24 * 60 * 60 * 1000i64;
@@ -658,6 +680,6 @@ async fn a_period_of_mixed_deliveries_reads_the_same_twice() {
         .map(|d| d["key"].as_str().unwrap())
         .collect();
     assert_eq!(keys.last(), Some(&"org/app#5"));
-    assert_eq!(keys.len(), 5);
+    assert_eq!(keys.len(), 6);
     assert_eq!(s.view().await, view);
 }

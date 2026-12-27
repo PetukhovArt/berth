@@ -31,6 +31,8 @@ mod shim;
 mod slash;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ticket_tests;
 pub mod transcript;
 #[cfg(windows)]
 mod windows_role;

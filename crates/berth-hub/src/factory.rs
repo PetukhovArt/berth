@@ -19,7 +19,7 @@ use crate::work_items::{view_rows, WorkItemView, SELECT_VIEW};
 mod actions;
 mod analytics;
 mod outcomes;
-pub(crate) use actions::{note_unattributed, take_action};
+pub(crate) use actions::{note_request, take_action};
 pub use actions::{FactoryAction, FactoryActionKind, FactoryActor, FACTORY_ACTION_EVENT};
 pub(crate) use analytics::run_facts;
 pub use analytics::{Delivery, FailedStage};

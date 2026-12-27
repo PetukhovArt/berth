@@ -7,7 +7,7 @@ use berth_core::codec::{read_frame, write_frame};
 use berth_core::host_text::plain;
 use berth_core::transport::{self, Stream};
 use berth_core::{
-    env, paths, AgentId, AgentKind, ClientRequest, EnterOutcome, EntityId, PromptTrigger,
+    env, paths, AgentId, AgentKind, ClientRequest, EnterOutcome, EntityId, Origin, PromptTrigger,
     ServerEvent, TriggerTarget, PROTOCOL_VERSION,
 };
 use std::time::Duration;
@@ -128,7 +128,13 @@ pub(crate) async fn handshake(mut stream: Stream) -> Result<Connection> {
     )
     .await?;
     match read_frame::<ServerEvent, _>(&mut stream).await? {
-        Some(ServerEvent::HelloOk { .. }) => Ok(Connection { stream }),
+        Some(ServerEvent::HelloOk { .. }) => {
+            if let Some(agent) = crate::channel::own_agent() {
+                let origin = Origin::Agent(agent);
+                write_frame(&mut stream, &ClientRequest::DeclareOrigin { origin }).await?;
+            }
+            Ok(Connection { stream })
+        }
         Some(ServerEvent::Incompatible {
             daemon_protocol_version,
         }) => bail!(version_skew_message(daemon_protocol_version)),
@@ -910,6 +916,36 @@ pub fn run_kill() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn connected_pair() -> (Stream, Stream) {
+        #[cfg(unix)]
+        return Stream::pair().unwrap();
+        #[cfg(windows)]
+        {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let near = Stream::connect(listener.local_addr().unwrap());
+            let (near, far) = tokio::join!(near, listener.accept());
+            (near.unwrap(), far.unwrap().0)
+        }
+    }
+
+    #[tokio::test]
+    async fn an_older_daemon_gets_no_request_it_cannot_read() {
+        let (near, mut far) = connected_pair().await;
+        let daemon = async {
+            let hello = read_frame::<ClientRequest, _>(&mut far).await.unwrap();
+            assert!(matches!(hello, Some(ClientRequest::Hello { .. })));
+            let reply = ServerEvent::Incompatible {
+                daemon_protocol_version: PROTOCOL_VERSION - 1,
+            };
+            write_frame(&mut far, &reply).await.unwrap();
+            read_frame::<ClientRequest, _>(&mut far).await
+        };
+        let (client, after) = tokio::join!(handshake(near), daemon);
+        let refused = client.err().unwrap().to_string();
+        assert!(refused.contains("older build"), "{refused}");
+        assert!(!matches!(after, Ok(Some(_))), "{after:?}");
+    }
 
     // Unset and empty are the same miss, and the error has to name the
     // command the model just ran so it knows why it can't work here.

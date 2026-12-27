@@ -677,12 +677,14 @@ pub(crate) async fn one(
 pub(crate) struct Decision {
     key: String,
     text: String,
+    #[serde(default)]
+    by: crate::factory::FactoryActor,
 }
 
 pub(crate) async fn decide(
     State(s): State<Shared>,
     headers: HeaderMap,
-    Json(Decision { key, text }): Json<Decision>,
+    Json(Decision { key, text, by }): Json<Decision>,
 ) -> Reply {
     let store = s.store.lock().unwrap();
     let who = authorize(&store, &headers, Permission::RulesWrite)?;
@@ -697,7 +699,7 @@ pub(crate) async fn decide(
     });
     note(&store.db, &key, DECISION, None, detail).map_err(Refusal::Internal)?;
     let kind = crate::factory::FactoryActionKind::Decide;
-    crate::factory::note_unattributed(&store.db, who.actor().0, &key, kind)
+    crate::factory::note_request(&store.db, who.actor().0, &key, kind, by)
         .map_err(Refusal::Internal)?;
     Ok(Json(json!({ "key": key })))
 }

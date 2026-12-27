@@ -10,12 +10,14 @@ use crate::work_items;
 pub const FACTORY_ACTION_EVENT: &str = "factory.action";
 pub(crate) const ACTION: &str = "action";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FactoryActor {
     Owner,
     Agent,
+    Automatic,
     Other,
+    #[default]
     #[serde(other)]
     Unknown,
 }
@@ -134,15 +136,16 @@ fn note(
     work_items::note(db, key, ACTION, Some(run), detail)
 }
 
-pub(crate) fn note_unattributed(
+pub(crate) fn note_request(
     db: &Connection,
     from: &str,
     key: &str,
     kind: FactoryActionKind,
+    actor: FactoryActor,
 ) -> Result<()> {
     let action = FactoryAction {
         kind,
-        actor: FactoryActor::Unknown,
+        actor,
         session: None,
         work: None,
         work_item: Some(key.to_owned()),

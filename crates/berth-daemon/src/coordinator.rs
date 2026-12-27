@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Context, Result};
-use berth_core::{AgentId, AgentKind, EntityId, WorktreeId};
+use berth_core::{AgentId, AgentKind, EntityId, Origin, WorktreeId};
 use berth_hub::client::HubClient;
 use berth_hub::{FactoryActor, WorkItemDetail, WorkItemEntry, WorkItemView};
 use rusqlite::{params, OptionalExtension};
@@ -194,6 +194,7 @@ impl Daemon {
         key: &str,
         text: &str,
         sender: Option<&AgentId>,
+        by: FactoryActor,
     ) -> Result<String> {
         let Some(agent) = crate::front_door::run_agent(&self.store, key)? else {
             bail!("no stage of `{key}` is running now");
@@ -214,14 +215,9 @@ impl Daemon {
         let quoted = format!("{writer} writes: {text}");
         let kind = self.prompt_kind(&agent);
         self.deliver_prompt(&agent, &quoted).await?;
-        let known = match sender {
-            Some(id) => self.store.get_agent(id)?.is_some(),
-            None => false,
-        };
-        let by = if known {
-            FactoryActor::Agent
-        } else {
-            FactoryActor::Unknown
+        let by = match sender {
+            Some(id) => self.actor_of(Some(&Origin::Agent(id.clone()))),
+            None => by,
         };
         self.note_prompt(&agent, kind, by);
         let note = quoted.as_str();

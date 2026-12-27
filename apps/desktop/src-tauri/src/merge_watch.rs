@@ -397,8 +397,8 @@ async fn type_prompt(berth: &Berth, prompt: Prompt) {
     let Prompt { agent, acp, text } = prompt;
     if !acp {
         let session = SessionRef::Agent(agent);
-        berth::berth_input(berth, session.clone(), format!("\x1b[200~{text}\x1b[201~"));
-        berth::berth_input(berth, session, "\r".into());
+        berth::automatic_input(berth, session.clone(), format!("\x1b[200~{text}\x1b[201~"));
+        berth::automatic_input(berth, session, "\r".into());
         return;
     }
     let request = ClientRequest::AcpPrompt {
@@ -407,11 +407,7 @@ async fn type_prompt(berth: &Berth, prompt: Prompt) {
         text,
         attachments: Vec::new(),
     };
-    let result = match serde_json::to_value(request) {
-        Ok(request) => berth::berth_call(berth, request).await.map(drop),
-        Err(error) => Err(error.to_string()),
-    };
-    if let Err(error) = result {
+    if let Err(error) = berth::automatic_call(berth, request).await {
         eprintln!("berth: watch a merge request: {error}");
     }
 }
@@ -434,14 +430,8 @@ async fn carry_out(berth: &Berth, connectors: &Arc<Connectors>, effects: Vec<Eff
 }
 
 async fn end(berth: &Berth, id: AgentId) {
-    let request = match serde_json::to_value(ClientRequest::EndAgent { req_id: 0, id }) {
-        Ok(request) => request,
-        Err(error) => {
-            eprintln!("berth: archive on merge: {error}");
-            return;
-        }
-    };
-    if let Err(error) = berth::berth_call(berth, request).await {
+    let request = ClientRequest::EndAgent { req_id: 0, id };
+    if let Err(error) = berth::automatic_call(berth, request).await {
         eprintln!("berth: archive on merge: {error}");
     }
 }

@@ -2,6 +2,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use berth_core::rules::{Rule, Scope, SourceSpec};
 use berth_core::{host_text, AgentId, ServerEvent};
 use berth_hub::client::HubClient;
+use berth_hub::FactoryActor;
 use berth_hub::{BERTH_VERSION, CAPABILITY_RULE_EDIT, EVENT_TAG, KIND_ANSWER};
 use serde_json::{json, Value};
 
@@ -79,12 +80,12 @@ async fn apply_in(
     Ok(serde_json::to_string(&published)?)
 }
 
-pub(crate) async fn retry_work_item(key: &str) -> Result<String> {
-    personal_then_team_hub(|hub| async move { hub.retry_work_item(key).await }).await
+pub(crate) async fn retry_work_item(key: &str, by: FactoryActor) -> Result<String> {
+    personal_then_team_hub(|hub| async move { hub.retry_work_item(key, by).await }).await
 }
 
-pub(crate) async fn decide_work_item(key: &str, text: &str) -> Result<String> {
-    personal_then_team_hub(|hub| async move { hub.decide_work_item(key, text).await }).await
+pub(crate) async fn decide_work_item(key: &str, text: &str, by: FactoryActor) -> Result<String> {
+    personal_then_team_hub(|hub| async move { hub.decide_work_item(key, text, by).await }).await
 }
 
 pub(crate) async fn personal_then_team_hub<F, Fut>(call: F) -> Result<String>

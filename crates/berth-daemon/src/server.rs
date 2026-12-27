@@ -11,11 +11,11 @@ use anyhow::Result;
 use berth_core::codec::{encode_frame, encode_named_frame, read_frame};
 use berth_core::protocol::{
     AGENT_CHANNEL_KEYS_PROTOCOL_VERSION, HISTORY_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION,
-    PROFILE_HANDOFF_PROTOCOL_VERSION,
+    PROFILE_HANDOFF_PROTOCOL_VERSION, SCOPED_CHANNEL_PROTOCOL_VERSION,
 };
 use berth_core::transport::{Authorizer, Listener, Stream};
-use berth_core::{ClientRequest, ServerEvent, SessionRef, WorkspaceId, PROTOCOL_VERSION};
-use berth_hub::{FactoryActionKind, FactoryActor};
+use berth_core::{ClientRequest, Origin, ServerEvent, SessionRef, WorkspaceId, PROTOCOL_VERSION};
+use berth_hub::FactoryActionKind;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::io::{AsyncWriteExt, BufWriter};
@@ -35,7 +35,7 @@ pub async fn accept_loop(daemon: Arc<Daemon>, listener: Listener) {
                     let daemon = daemon.clone();
                     let authorizer = authorizer.clone();
                     tokio::spawn(async move {
-                        if let Err(e) = handle_client(daemon, stream, authorizer).await {
+                        if let Err(e) = authorize_client(daemon, stream, authorizer).await {
                             tracing::debug!(error = %e, "client connection ended with error");
                         }
                     });
@@ -49,7 +49,7 @@ pub async fn accept_loop(daemon: Arc<Daemon>, listener: Listener) {
     }
 }
 
-async fn handle_client(
+async fn authorize_client(
     daemon: Arc<Daemon>,
     mut stream: Stream,
     authorizer: Authorizer,
@@ -58,6 +58,10 @@ async fn handle_client(
     // A client that fails it is never handed a protocol version, so a wrong
     // token and a version skew stay distinguishable.
     authorizer.authorize(&mut stream).await?;
+    handle_client(daemon, stream).await
+}
+
+pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result<()> {
     let (read_half, write_half) = stream.into_split();
     let mut reader = tokio::io::BufReader::new(read_half);
 
@@ -100,6 +104,7 @@ async fn handle_client(
     // Per-connection attach state: forward-task handles keyed by session.
     let mut attached: HashMap<SessionRef, tokio::task::JoinHandle<()>> = HashMap::new();
     let mut handshaken = false;
+    let mut origin: Option<Origin> = None;
     let mut paged_history = false;
     let mut profile_handoff = false;
     let mut subscription: Option<tokio::task::JoinHandle<()>> = None;
@@ -120,6 +125,7 @@ async fn handle_client(
                     profile_handoff = matches!(
                         protocol_version,
                         PROTOCOL_VERSION
+                            | SCOPED_CHANNEL_PROTOCOL_VERSION
                             | AGENT_CHANNEL_KEYS_PROTOCOL_VERSION
                             | PROFILE_HANDOFF_PROTOCOL_VERSION
                     );
@@ -155,6 +161,7 @@ async fn handle_client(
                         .await;
                     break;
                 }
+                ClientRequest::DeclareOrigin { origin: declared } => origin = Some(declared),
                 ClientRequest::Subscribe => {
                     if let Some(task) = subscription.take() {
                         task.abort();
@@ -279,7 +286,7 @@ async fn handle_client(
                             tracing::warn!(error = %e, "pty write failed");
                         } else if let SessionRef::Agent(agent) = &session {
                             daemon.note_typed_into_agent(agent, &data);
-                            daemon.note_raw_keys(agent, &data);
+                            daemon.note_raw_keys(agent, &data, daemon.actor_of(origin.as_ref()));
                         }
                     }
                 }
@@ -718,15 +725,17 @@ async fn handle_client(
                 }
                 ClientRequest::RetryWorkItem { req_id, key } => {
                     let out_tx = out_tx.clone();
+                    let by = daemon.actor_of(origin.as_ref());
                     tokio::spawn(async move {
-                        let result = crate::hub_rules::retry_work_item(&key).await;
+                        let result = crate::hub_rules::retry_work_item(&key, by).await;
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
                 ClientRequest::DecideWorkItem { req_id, key, text } => {
                     let out_tx = out_tx.clone();
+                    let by = daemon.actor_of(origin.as_ref());
                     tokio::spawn(async move {
-                        let result = crate::hub_rules::decide_work_item(&key, &text).await;
+                        let result = crate::hub_rules::decide_work_item(&key, &text, by).await;
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
@@ -738,8 +747,9 @@ async fn handle_client(
                 } => {
                     let daemon = daemon.clone();
                     let out_tx = out_tx.clone();
+                    let by = daemon.actor_of(origin.as_ref());
                     tokio::spawn(async move {
-                        let result = daemon.tell_stage(&key, &text, agent.as_ref()).await;
+                        let result = daemon.tell_stage(&key, &text, agent.as_ref(), by).await;
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
@@ -1177,6 +1187,7 @@ async fn handle_client(
                 } => {
                     let daemon = daemon.clone();
                     let out_tx = out_tx.clone();
+                    let by = daemon.actor_of(origin.as_ref());
                     tokio::spawn(async move {
                         let kind = daemon.prompt_kind(&agent);
                         let asked = daemon.questions_before_prompt(&agent, Some(&text));
@@ -1184,9 +1195,11 @@ async fn handle_client(
                             .acp_prompt_interactive(&agent, &text, attachments)
                             .await;
                         let closes = sent.is_ok();
+                        if closes {
+                            daemon.note_prompt(&agent, kind, by);
+                        }
                         reply_done(&out_tx, req_id, sent).await;
                         if closes {
-                            daemon.note_prompt(&agent, kind, FactoryActor::Unknown);
                             daemon.close_questions(asked).await;
                         }
                     });
@@ -1213,11 +1226,12 @@ async fn handle_client(
                 ClientRequest::AcpRewind { req_id, agent, seq } => {
                     let daemon = daemon.clone();
                     let out_tx = out_tx.clone();
+                    let by = daemon.actor_of(origin.as_ref());
                     tokio::spawn(async move {
                         let rewound = daemon.acp_rewind(&agent, seq).await;
                         if rewound.is_ok() {
                             let kind = FactoryActionKind::Rewind;
-                            daemon.note_prompt(&agent, kind, FactoryActor::Unknown);
+                            daemon.note_prompt(&agent, kind, by);
                         }
                         reply_done(&out_tx, req_id, rewound).await;
                     });
@@ -1927,18 +1941,18 @@ async fn handle_client(
                     reply_done(&out_tx, req_id, daemon.end_self(&id)).await;
                 }
                 ClientRequest::EndAgent { req_id, id } => {
-                    daemon.note_stop(&id);
+                    daemon.note_stop(&id, daemon.actor_of(origin.as_ref()));
                     reply_done(&out_tx, req_id, daemon.end_agent(&id)).await;
                 }
                 ClientRequest::ArchiveAgent { req_id, id } => {
-                    daemon.note_stop(&id);
+                    daemon.note_stop(&id, daemon.actor_of(origin.as_ref()));
                     reply_done(&out_tx, req_id, daemon.archive_agent(&id)).await;
                 }
                 ClientRequest::UnarchiveAgent { req_id, id } => {
                     reply_done(&out_tx, req_id, daemon.unarchive_agent(&id)).await;
                 }
                 ClientRequest::StopAgent { req_id, id } => {
-                    daemon.note_stop(&id);
+                    daemon.note_stop(&id, daemon.actor_of(origin.as_ref()));
                     reply_done(
                         &out_tx,
                         req_id,
@@ -1947,7 +1961,7 @@ async fn handle_client(
                     .await;
                 }
                 ClientRequest::CancelAcpTurn { req_id, id } => {
-                    daemon.note_stop(&id);
+                    daemon.note_stop(&id, daemon.actor_of(origin.as_ref()));
                     reply_done(&out_tx, req_id, daemon.acp_stop(&id).await).await;
                 }
                 ClientRequest::ArchiveExternalSession {

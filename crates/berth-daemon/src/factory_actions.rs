@@ -1,5 +1,5 @@
 use anyhow::Result;
-use berth_core::AgentId;
+use berth_core::{AgentId, FeedbackKind, Origin};
 use berth_hub::{FactoryAction, FactoryActionKind, FactoryActor};
 use rusqlite::OptionalExtension;
 
@@ -119,6 +119,17 @@ fn only_terminal_reports(mut keys: &[u8]) -> bool {
 }
 
 impl Daemon {
+    pub(crate) fn actor_of(&self, origin: Option<&Origin>) -> FactoryActor {
+        match origin {
+            Some(Origin::Owner) => FactoryActor::Owner,
+            Some(Origin::Automatic) => FactoryActor::Automatic,
+            Some(Origin::Agent(id)) if matches!(self.store.get_agent(id), Ok(Some(_))) => {
+                FactoryActor::Agent
+            }
+            Some(Origin::Agent(_)) | None => FactoryActor::Unknown,
+        }
+    }
+
     fn note_factory(&self, agent: &AgentId, kind: FactoryActionKind, actor: FactoryActor) {
         let queued = match bound(&self.store, agent) {
             Ok(None) => return,
@@ -132,7 +143,11 @@ impl Daemon {
     }
 
     pub(crate) fn prompt_kind(&self, agent: &AgentId) -> FactoryActionKind {
-        let asks = self.feedback.all().iter().any(|(id, _)| id == agent)
+        let asks = self
+            .feedback
+            .all()
+            .iter()
+            .any(|(id, asked)| id == agent && asked.kind == FeedbackKind::Question)
             || !self.open_questions(agent).is_empty();
         if asks {
             FactoryActionKind::Answer
@@ -145,15 +160,16 @@ impl Daemon {
         self.note_factory(agent, kind, by);
     }
 
-    pub(crate) fn note_stop(&self, agent: &AgentId) {
+    pub(crate) fn note_stop(&self, agent: &AgentId, by: FactoryActor) {
         let runs = |to: Bound| to.waiting;
         if bound(&self.store, agent).ok().flatten().is_some_and(runs) {
-            self.note_factory(agent, FactoryActionKind::Stop, FactoryActor::Unknown);
+            self.note_factory(agent, FactoryActionKind::Stop, by);
         }
     }
 
-    pub(crate) fn note_raw_keys(&self, agent: &AgentId, keys: &[u8]) {
-        if only_terminal_reports(keys) {
+    pub(crate) fn note_raw_keys(&self, agent: &AgentId, keys: &[u8], by: FactoryActor) {
+        let sent_by_a_program = matches!(by, FactoryActor::Agent | FactoryActor::Automatic);
+        if sent_by_a_program || only_terminal_reports(keys) {
             return;
         }
         match lose_observation(&self.store, agent) {
@@ -184,7 +200,7 @@ mod tests {
     use std::sync::Arc;
 
     use berth_core::rules::filter::RuleEvent;
-    use berth_core::{FeedbackKind, FeedbackRequest};
+    use berth_core::FeedbackRequest;
     use serde_json::json;
 
     use super::*;
@@ -279,12 +295,16 @@ mod tests {
             b"\x1b]11;rgb:0000/0000/0000\x07",
             b"\x1b]10;rgb:ffff/ffff/ffff\x1b\\\x1b[I",
         ] {
-            daemon.note_raw_keys(&id, report);
+            daemon.note_raw_keys(&id, report, FactoryActor::Owner);
         }
         assert_eq!(prompts_observed(&daemon.store, &id), Some(true));
         assert!(queued(&daemon).is_empty());
+        for program in [FactoryActor::Agent, FactoryActor::Automatic] {
+            daemon.note_raw_keys(&id, b"go on\r", program);
+        }
+        assert_eq!(prompts_observed(&daemon.store, &id), Some(true));
         for keys in [&b"h"[..], b"\x1b", b"\x1b[200~hi\x1b[201~", b"\r"] {
-            daemon.note_raw_keys(&id, keys);
+            daemon.note_raw_keys(&id, keys, FactoryActor::Owner);
         }
         assert_eq!(prompts_observed(&daemon.store, &id), Some(false));
         assert_eq!(
@@ -308,13 +328,13 @@ mod tests {
     #[tokio::test]
     async fn a_stop_counts_only_while_the_stage_works() {
         let (daemon, id) = stand();
-        daemon.note_stop(&id);
+        daemon.note_stop(&id, FactoryActor::Unknown);
         daemon
             .store
             .conn()
             .execute("UPDATE agent_roles SET report = '{}'", [])
             .unwrap();
-        daemon.note_stop(&id);
+        daemon.note_stop(&id, FactoryActor::Unknown);
         assert_eq!(
             payloads(&daemon),
             [json!({"kind":"stop","actor":"unknown","session":"a1","work":"mw-1"})]
@@ -388,8 +408,8 @@ mod tests {
             )
             .unwrap();
         daemon.note_prompt(&lead, FactoryActionKind::Message, FactoryActor::Agent);
-        daemon.note_raw_keys(&lead, b"x");
-        daemon.note_raw_keys(&lead, b"y");
+        daemon.note_raw_keys(&lead, b"x", FactoryActor::Unknown);
+        daemon.note_raw_keys(&lead, b"y", FactoryActor::Unknown);
         assert_eq!(
             payloads(&daemon),
             [

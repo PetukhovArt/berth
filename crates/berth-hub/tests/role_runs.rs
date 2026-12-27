@@ -3,7 +3,8 @@ use berth_core::rules::parse_rule;
 use berth_core::watcher::Source;
 use berth_hub::client::HubClient;
 use berth_hub::{
-    serve, AdminChange, MachineRegistration, MachineWork, QueuedWork, RoleRun, WorkDone,
+    serve, AdminChange, FactoryActor, MachineRegistration, MachineWork, QueuedWork, RoleRun,
+    WorkDone,
 };
 use serde_json::json;
 use std::time::Duration;
@@ -174,7 +175,9 @@ async fn a_failed_collection_retries_the_panel_after_a_transition() {
         )
         .await;
     }
-    ann.retry_work_item("R-1").await.unwrap();
+    ann.retry_work_item("R-1", FactoryActor::Unknown)
+        .await
+        .unwrap();
     let retried = reviewers(&ann).await;
     for (old, new) in jobs.iter().zip(&retried) {
         assert_ne!(old.id, new.id, "the daemon caches reports by work id");

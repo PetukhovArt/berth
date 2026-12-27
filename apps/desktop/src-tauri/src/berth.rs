@@ -9,10 +9,11 @@ use berth_core::codec::{read_frame, write_frame};
 use berth_core::transport::{self, Stream};
 use berth_core::{
     Agent, AgentId, AgentKind, AgentStatus, ArchivedExternalSession, ClientRequest, Entity,
-    EntityId, FeedbackRequest, Project, ServerEvent, SessionRef, TerminalTab, Workspace,
+    EntityId, FeedbackRequest, Origin, Project, ServerEvent, SessionRef, TerminalTab, Workspace,
     WorkspaceId, Worktree, WorktreeId, AGENT_CHANNEL_KEYS_PROTOCOL_VERSION,
     HISTORY_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION, MAX_ACP_SEARCH_QUERY_BYTES,
-    PROFILE_HANDOFF_PROTOCOL_VERSION, PROTOCOL_VERSION,
+    ORIGIN_PROTOCOL_VERSION, PROFILE_HANDOFF_PROTOCOL_VERSION, PROTOCOL_VERSION,
+    SCOPED_CHANNEL_PROTOCOL_VERSION,
 };
 use serde::Serialize;
 use tokio::io::{BufReader, BufWriter, ReadHalf, WriteHalf};
@@ -235,6 +236,29 @@ pub fn berth_input(berth: &Berth, session: SessionRef, data: String) {
     });
 }
 
+pub fn automatic_input(berth: &Berth, session: SessionRef, data: String) {
+    berth.send(Command::Automatic(Box::new(Command::Input {
+        session,
+        data: data.into_bytes(),
+    })));
+}
+
+pub async fn automatic_call(
+    berth: &Berth,
+    request: ClientRequest,
+) -> Result<serde_json::Value, String> {
+    let (reply, answer) = oneshot::channel();
+    berth.send(Command::Automatic(Box::new(Command::Call {
+        request,
+        ready_epoch: None,
+        reply,
+    })));
+    answer
+        .await
+        .unwrap_or(Err(CallError::LinkLost))
+        .map_err(CallError::message)
+}
+
 pub fn berth_resize(berth: &Berth, session: SessionRef, cols: u16, rows: u16) {
     berth.send(Command::Resize {
         session,
@@ -388,6 +412,7 @@ enum Command {
         agent: AgentId,
     },
     Prewarm(ClientRequest),
+    Automatic(Box<Command>),
     Call {
         request: ClientRequest,
         ready_epoch: Option<u64>,
@@ -635,6 +660,11 @@ impl Actor {
             }
             Command::MarkSeen { agent } => self.write(ClientRequest::MarkAgentSeen { id: agent }),
             Command::Prewarm(request) => self.write(request),
+            Command::Automatic(command) => {
+                self.declare(Origin::Automatic);
+                self.command(*command);
+                self.declare(Origin::Owner);
+            }
             Command::Call {
                 request,
                 ready_epoch,
@@ -832,6 +862,7 @@ impl Actor {
             self.epoch,
             self.inbox.clone(),
         ));
+        declare_origin(&writer_tx, protocol, Origin::Owner);
         if self.watcher.is_some() {
             let _ = writer_tx.send(ClientRequest::Subscribe);
         }
@@ -977,6 +1008,12 @@ impl Actor {
         }
     }
 
+    fn declare(&self, origin: Origin) {
+        if let Some(writer) = &self.writer {
+            declare_origin(writer, self.protocol, origin);
+        }
+    }
+
     fn write(&self, request: ClientRequest) {
         if let Some(writer) = &self.writer {
             let _ = writer.send(request);
@@ -1041,6 +1078,12 @@ impl Actor {
         for (_, reply) in self.pending.drain() {
             let _ = reply.send(Err(CallError::LinkLost));
         }
+    }
+}
+
+fn declare_origin(writer: &UnboundedSender<ClientRequest>, protocol: u32, origin: Origin) {
+    if protocol >= ORIGIN_PROTOCOL_VERSION {
+        let _ = writer.send(ClientRequest::DeclareOrigin { origin });
     }
 }
 
@@ -1188,6 +1231,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::ChangeMachine { req_id, .. }
         | ClientRequest::GetMetrics { req_id } => Some(req_id),
         ClientRequest::Hello { .. }
+        | ClientRequest::DeclareOrigin { .. }
         | ClientRequest::Subscribe
         | ClientRequest::Attach { .. }
         | ClientRequest::Detach { .. }
@@ -1205,7 +1249,8 @@ async fn handshake() -> Result<(Stream, u32), Failure> {
         Err(Failure::Incompatible(protocol))
             if matches!(
                 protocol,
-                AGENT_CHANNEL_KEYS_PROTOCOL_VERSION
+                SCOPED_CHANNEL_PROTOCOL_VERSION
+                    | AGENT_CHANNEL_KEYS_PROTOCOL_VERSION
                     | PROFILE_HANDOFF_PROTOCOL_VERSION
                     | HISTORY_PROTOCOL_VERSION
                     | LEGACY_PROTOCOL_VERSION

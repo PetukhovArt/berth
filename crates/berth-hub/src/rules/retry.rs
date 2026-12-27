@@ -10,6 +10,7 @@ use serde_json::json;
 use super::frame::{announce, Out};
 use super::run::Feed;
 use super::LIVE;
+use crate::factory::FactoryActor;
 use crate::rights::{authorize, Permission, Refusal};
 use crate::server::{Reply, Shared};
 use crate::store::{now_ms, Store};
@@ -21,6 +22,8 @@ const STAGE_EVENTS: [&str; 2] = ["work_item.entered", "work_item.answered"];
 #[derive(Deserialize)]
 pub(crate) struct Retry {
     key: String,
+    #[serde(default)]
+    by: FactoryActor,
 }
 
 impl Store {
@@ -135,7 +138,7 @@ impl Store {
 pub(crate) async fn retry(
     State(s): State<Shared>,
     headers: HeaderMap,
-    Json(Retry { key }): Json<Retry>,
+    Json(Retry { key, by }): Json<Retry>,
 ) -> Reply {
     let mut out = Out::default();
     let mut retried = String::new();
@@ -146,7 +149,7 @@ pub(crate) async fn retry(
             .atomic(&mut out, |store, out| {
                 retried = store.retry(&m.id, &key, out)?;
                 let kind = crate::factory::FactoryActionKind::Retry;
-                crate::factory::note_unattributed(&store.db, &m.id, &key, kind)?;
+                crate::factory::note_request(&store.db, &m.id, &key, kind, by)?;
                 Ok(())
             })
             .map_err(|e| Refusal::Conflict(e.to_string()))?;

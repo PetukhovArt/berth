@@ -2,6 +2,7 @@ use crate::admin::{AdminChange, AdminView, MemberStatus};
 use crate::auth::flow::ProviderView;
 use crate::ceiling::{Ceiling, CeilingBody, CeilingReply};
 use crate::context::Touching;
+use crate::factory::FactoryActor;
 use crate::factory::FactoryView;
 use crate::hub_store::{StoreChange, StoreCommitted, StoreFile};
 use crate::machine_work::{MachineWork, PlacedWork, Placement, QueuedWork, WorkDone};
@@ -563,16 +564,17 @@ impl HubClient {
         )?)
     }
 
-    pub async fn retry_work_item(&self, key: &str) -> Result<Value> {
-        self.rules_call("POST", "/work-items/retry", Some(json!({ "key": key })))
+    pub async fn retry_work_item(&self, key: &str, by: FactoryActor) -> Result<Value> {
+        let body = json!({ "key": key, "by": by });
+        self.rules_call("POST", "/work-items/retry", Some(body))
             .await
     }
 
-    pub async fn decide_work_item(&self, key: &str, text: &str) -> Result<Value> {
+    pub async fn decide_work_item(&self, key: &str, text: &str, by: FactoryActor) -> Result<Value> {
         self.rules_call(
             "POST",
             "/work-items/decision",
-            Some(json!({ "key": key, "text": text })),
+            Some(json!({ "key": key, "text": text, "by": by })),
         )
         .await
     }

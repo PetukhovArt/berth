@@ -16,7 +16,8 @@ use std::path::PathBuf;
 
 /// Latest version of the daemon socket protocol. The daemon refuses unknown
 /// versions; additive changes can explicitly negotiate a previous version.
-pub const PROTOCOL_VERSION: u32 = 117;
+pub const PROTOCOL_VERSION: u32 = 118;
+pub const ORIGIN_PROTOCOL_VERSION: u32 = 118;
 pub const SCOPED_CHANNEL_PROTOCOL_VERSION: u32 = 117;
 pub const AGENT_CHANNEL_KEYS_PROTOCOL_VERSION: u32 = 116;
 pub const PROFILE_HANDOFF_PROTOCOL_VERSION: u32 = 115;
@@ -46,10 +47,20 @@ pub struct SpawnWorktree {
     pub base: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Origin {
+    Owner,
+    Agent(AgentId),
+    Automatic,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ClientRequest {
     Hello {
         protocol_version: u32,
+    },
+    DeclareOrigin {
+        origin: Origin,
     },
     /// Reply is one Snapshot, then deltas stream on this connection forever.
     Subscribe,
