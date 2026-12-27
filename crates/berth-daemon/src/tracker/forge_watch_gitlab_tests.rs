@@ -13,6 +13,7 @@ use crate::store::Store;
 #[derive(Default)]
 struct Lab {
     open: bool,
+    project_reads: usize,
 }
 
 type Shared = Arc<Mutex<Lab>>;
@@ -24,10 +25,23 @@ async fn answer(State(lab): State<Shared>, uri: Uri) -> Json<Value> {
     let path = uri.path();
     Json(match path {
         "/user" => json!({ "username": "ann" }),
+        "/projects/org%2Fapp" => {
+            lab.lock().unwrap().project_reads += 1;
+            if open {
+                json!({"id": 8, "path_with_namespace": "org/app", "default_branch": "trunk"})
+            } else {
+                Value::Null
+            }
+        }
         "/projects/org%2Fapp/merge_requests" if open => json!([{ "iid": 7 }]),
         "/projects/org%2Fapp/merge_requests" => json!([]),
         MR => json!({
             "iid": 7,
+            "author": { "username": "ann" },
+            "source_project_id": 8,
+            "target_project_id": 8,
+            "created_at": "2026-01-03T00:00:00Z",
+            "merged_at": if open { None } else { Some("2026-01-04T00:00:00Z") },
             "state": if open { "opened" } else { "merged" },
             "source_branch": "factory/org/app#4",
             "target_branch": "main",
@@ -92,12 +106,14 @@ async fn the_owners_gitlab_merge_requests_become_events_with_their_work_item() {
     let caught = Arc::new(Caught::default());
     let emit = Emitter::new(Source::new("forge", ""), caught.clone());
     let store = Store::open_in_memory().unwrap();
+    let project = berth_core::tracker::TrackerProject::parse("gitlab:example.com/org/app").unwrap();
     let waiting = json!([{ "iid": 7, "returned": false, "rounds": 0 }]);
 
-    poll(&store, "org/app", &gitlab, Some(&waiting), &emit)
+    poll(&store, &project, &gitlab, Some(&waiting), &emit)
         .await
         .unwrap();
     let first = caught.take();
+    assert_eq!(lab.lock().unwrap().project_reads, 1);
     assert_eq!(
         names(&first),
         ["forge.pipeline_failed", "forge.thread_opened"],
@@ -111,29 +127,31 @@ async fn the_owners_gitlab_merge_requests_become_events_with_their_work_item() {
         "{thread}"
     );
 
-    poll(&store, "org/app", &gitlab, Some(&waiting), &emit)
+    poll(&store, &project, &gitlab, Some(&waiting), &emit)
         .await
         .unwrap();
     assert!(caught.take().is_empty(), "nothing new, no Event");
 
     let returned = json!([{ "iid": 7, "returned": true, "rounds": 1, "refs": "APP-4" }]);
-    poll(&store, "org/app", &gitlab, Some(&returned), &emit)
+    poll(&store, &project, &gitlab, Some(&returned), &emit)
         .await
         .unwrap();
     let back = caught.take();
     assert_eq!(names(&back), ["forge.returned"]);
     let payload = serde_json::to_string(&back[0].1).unwrap();
     assert!(payload.contains("\"work_item\":\"org/app#4\""), "{payload}");
-    poll(&store, "org/app", &gitlab, Some(&returned), &emit)
+    poll(&store, &project, &gitlab, Some(&returned), &emit)
         .await
         .unwrap();
     assert!(caught.take().is_empty(), "one Event per round");
 
-    poll(&store, "org/app", &gitlab, None, &emit).await.unwrap();
+    poll(&store, &project, &gitlab, None, &emit).await.unwrap();
     assert!(caught.take().is_empty(), "no review process, no return");
 
     lab.lock().unwrap().open = false;
-    poll(&store, "org/app", &gitlab, None, &emit).await.unwrap();
+    let before = lab.lock().unwrap().project_reads;
+    poll(&store, &project, &gitlab, None, &emit).await.unwrap();
+    assert_eq!(lab.lock().unwrap().project_reads, before + 1);
     let merged = caught.take();
     assert_eq!(names(&merged), ["forge.merge_request_merged"]);
     let payload = serde_json::to_string(&merged[0].1).unwrap();

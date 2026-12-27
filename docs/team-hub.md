@@ -452,6 +452,19 @@ missing reports. A start alone is still unresolved. Only measured values enter m
 Agent reports elapsed time and, when available, transcript tokens. Single-session end signals
 carry neither measurement. The Hub leaves both empty and keeps the coordinator's usage separate.
 
+On the embedded hub, `GET /factory` includes `merged` for a Work Item when the signed-in owner's
+GitHub or GitLab watcher saw the same merge request open and then merged. It must come from the
+bound Project's `factory/<key>` branch after the Blueprint placed an Agent there. Both observations
+must target the Blueprint's explicit base branch or, when omitted, the repository's default branch
+reported by the forge. GitLab confirmation requires HTTPS and matching Project metadata.
+Stopped or abandoned runs and disabled rules cannot receive new evidence. Disabling a rule after
+confirmation keeps the result. A new ticket intake clears it, even if the Work Item never closed.
+
+The result names the intake run, hub Project ID, forge, request number and forge merge time.
+Missing or conflicting evidence, older history without target verification and team hubs without a
+trusted watcher leave the result unknown (`null`). An issue closure, a report or a rule event
+alone cannot confirm a merge.
+
 For a dashboard of your own (Grafana, Metabase, a notebook), the hub writes a copy of the factory's
 data every minute, when something changed, to `<db>.factory.db` beside its database: `hub.db`
 gives `hub.factory.db`. The file is a SQLite database marked read-only, made beside it and renamed
@@ -464,6 +477,7 @@ anyway. Its tables are the contract, at the version in `meta`:
 | `meta` | `key`, `value`: `contract` (now `1`) and `exported_at` (ms since the epoch) |
 | `work_items` | `key`, `state`, `created_at`, `updated_at`, `waiting` (0 or 1), `waiting_for`, `live_run`, `owner_answers` |
 | `work_item_log` | `key`, `n`, `at`, `kind`, `from_state`, `to_state`, `run`, `detail` (JSON) |
+| `factory_merges` | `key`, `run`, `project`, `forge`, `number`, `merged_at` (confirmed current deliveries only) |
 | `role_runs` | `key`, `run`, `at`, `role`, `stage`, `status`, `agent`, `machine`, `duration_ms`, `tokens`, `outcome`, `stage_state`, `work`, `machine_id`, `parent_agent`, `subagent`, `attempt` |
 | `rule_runs` | `id`, `rule`, `status`, `state`, `reason`, `work_item`, `created_at`, `updated_at` (runs of a Work Item only) |
 

@@ -16,6 +16,9 @@ use crate::server::{Reply, Shared};
 use crate::store::now_ms;
 use crate::work_items::{view_rows, WorkItemView, SELECT_VIEW};
 
+mod outcomes;
+pub use outcomes::{FactoryWatch, Merged};
+
 const EXPORT_EVERY: Duration = Duration::from_secs(60);
 const DASHBOARD_CONTRACT_VERSION: i64 = 1;
 const MIN_SAMPLES_FOR_OUTLIERS: usize = 3;
@@ -27,6 +30,8 @@ pub struct FactoryItem {
     #[serde(flatten)]
     pub item: WorkItemView,
     pub owner_answers: i64,
+    #[serde(default)]
+    pub merged: Option<Merged>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
     #[serde(default)]
@@ -275,12 +280,14 @@ fn owner_answers(db: &Connection) -> Result<BTreeMap<String, i64>> {
     Ok(rows)
 }
 
-fn items(db: &Connection) -> Result<Vec<FactoryItem>> {
+fn items(db: &Connection, viewer: Option<&str>) -> Result<Vec<FactoryItem>> {
     let answers = owner_answers(db)?;
+    let mut merges = outcomes::merges(db, viewer)?;
     let mut items: Vec<FactoryItem> = view_rows(db, SELECT_VIEW, [])?
         .into_iter()
         .map(|item| FactoryItem {
             owner_answers: answers.get(&item.key).copied().unwrap_or(0),
+            merged: merges.remove(&item.key),
             revision: None,
             moves: BTreeMap::new(),
             assigned: Vec::new(),
@@ -359,9 +366,9 @@ fn progress(db: &Connection, items: &mut [FactoryItem]) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn factory_view(db: &Connection) -> Result<FactoryView> {
+pub(crate) fn factory_view(db: &Connection, viewer: &str) -> Result<FactoryView> {
     let (roles, outliers) = baselines(&samples(db)?);
-    let mut items = items(db)?;
+    let mut items = items(db, Some(viewer))?;
     progress(db, &mut items)?;
     Ok(FactoryView {
         items,
@@ -372,8 +379,8 @@ pub(crate) fn factory_view(db: &Connection) -> Result<FactoryView> {
 
 pub(crate) async fn view(State(s): State<Shared>, headers: HeaderMap) -> Reply {
     let store = s.store.lock().unwrap();
-    authorize(&store, &headers, Permission::RulesWrite)?;
-    let view = factory_view(&store.db).map_err(Refusal::Internal)?;
+    let viewer = authorize(&store, &headers, Permission::RulesWrite)?;
+    let view = factory_view(&store.db, viewer.actor().0).map_err(Refusal::Internal)?;
     Ok(Json(json!(view)))
 }
 
@@ -451,7 +458,7 @@ fn read_copy(db: &Connection) -> Result<DashboardCopy> {
         })?
         .collect::<rusqlite::Result<Vec<RunRow>>>()?;
     Ok(DashboardCopy {
-        items: items(db)?,
+        items: items(db, None)?,
         log,
         samples: samples(db)?,
         runs,
@@ -467,6 +474,9 @@ const COPY_TABLES: &str = "
     CREATE TABLE work_item_log (
       key TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL,
       from_state TEXT, to_state TEXT, run TEXT, detail TEXT, PRIMARY KEY (key, n));
+    CREATE TABLE factory_merges (
+      key TEXT PRIMARY KEY, run TEXT NOT NULL, project TEXT NOT NULL, forge TEXT NOT NULL,
+      number INTEGER NOT NULL, merged_at INTEGER NOT NULL);
     CREATE TABLE role_runs (
       key TEXT NOT NULL, run TEXT NOT NULL, at INTEGER NOT NULL, role TEXT NOT NULL, stage TEXT,
       status TEXT, agent TEXT, machine TEXT, duration_ms INTEGER, tokens INTEGER,
@@ -487,6 +497,19 @@ fn write_copy(path: &Path, copy: &DashboardCopy) -> Result<()> {
     )?;
     for f in &copy.items {
         let i = &f.item;
+        if let Some(m) = &f.merged {
+            tx.execute(
+                "INSERT INTO factory_merges VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    i.key,
+                    m.run,
+                    m.project,
+                    json!(m.forge).as_str(),
+                    m.number,
+                    m.merged_at
+                ],
+            )?;
+        }
         tx.execute(
             "INSERT INTO work_items VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![

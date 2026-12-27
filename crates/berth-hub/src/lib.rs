@@ -36,7 +36,7 @@ pub use auth::mock;
 pub use auth::sessions::SessionView;
 pub use ceiling::Ceiling;
 pub use context::{Touching, NOTE_MAX_BYTES};
-pub use factory::{FactoryItem, FactoryView, Outlier, RoleBaseline};
+pub use factory::{FactoryItem, FactoryView, FactoryWatch, Outlier, RoleBaseline};
 pub use hub_store::{
     StoreChange, StoreCommitted, StoreEntry, StoreFile, StoreMirror, STORE_FILE_MAX,
 };
