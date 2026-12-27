@@ -135,14 +135,18 @@ fn samples(db: &Connection) -> Result<Vec<RoleSample>> {
             SELECT key, run, n, at, detail, kind, json_extract(detail,'$.work') AS work,
                    json_extract(detail,'$.replaces') AS replaces
             FROM work_item_log WHERE kind IN ('reported','role_ended','role_failed')
+         ), identities AS MATERIALIZED (
+            SELECT key, json_extract(detail,'$.ended') AS ended, json_extract(detail,'$.subagent') AS child
+            FROM work_item_log WHERE kind = 'role_identified'
          )
          SELECT e.key, e.run, e.at, e.detail, e.kind, w.machine,
                 CASE WHEN e.kind = 'role_ended' THEN json_extract(w.result,'$.agent') END,
                 ROW_NUMBER() OVER (
                   PARTITION BY e.key, e.run, json_extract(e.detail,'$.role'),
                     json_extract(e.detail,'$.stage'), json_extract(e.detail,'$.stage_state')
-                  ORDER BY COALESCE(e.replaces,e.n))
+                  ORDER BY COALESCE(e.replaces,e.n)), id.child
          FROM events e LEFT JOIN machine_work w ON w.id = e.work AND w.run = e.run
+         LEFT JOIN identities id ON id.key = e.key AND id.ended = e.n
          LEFT JOIN events later ON later.key = e.key AND later.replaces = e.n
          WHERE later.n IS NULL ORDER BY e.at, e.key, e.n",
     )?;
@@ -157,6 +161,7 @@ fn samples(db: &Connection) -> Result<Vec<RoleSample>> {
                 r.get::<_, Option<String>>(5)?,
                 r.get::<_, Option<String>>(6)?,
                 r.get::<_, i64>(7)?,
+                r.get::<_, Option<String>>(8)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -164,7 +169,7 @@ fn samples(db: &Connection) -> Result<Vec<RoleSample>> {
     Ok(rows
         .into_iter()
         .filter_map(
-            |(key, run, at, detail, kind, machine_id, parent_agent, attempt)| {
+            |(key, run, at, detail, kind, machine_id, parent_agent, attempt, child)| {
                 let d: Value = serde_json::from_str(&detail?).ok()?;
                 let status = report_status(&d).map(str::to_owned);
                 let outcome = match (kind.as_str(), d["outcome"].as_str()) {
@@ -184,7 +189,9 @@ fn samples(db: &Connection) -> Result<Vec<RoleSample>> {
                     outcome: outcome.to_owned(),
                     stage_state: text(&d, "stage_state"),
                     work: text(&d, "work"),
-                    subagent: text(&d, "subagent").or_else(|| text(&d, "linked_subagent")),
+                    subagent: text(&d, "subagent")
+                        .or_else(|| text(&d, "linked_subagent"))
+                        .or(child),
                     parent_agent,
                     machine_id,
                     attempt,

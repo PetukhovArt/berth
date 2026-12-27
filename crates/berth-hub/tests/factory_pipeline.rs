@@ -1020,7 +1020,7 @@ fn triage_attempts(dir: &Path) -> Vec<(i64, String, String)> {
     .unwrap();
     let mut rows = copy
         .prepare(
-            "SELECT attempt, subagent, status FROM role_runs
+            "SELECT attempt, subagent, COALESCE(status,outcome) FROM role_runs
          WHERE stage_state='triage' ORDER BY attempt",
         )
         .unwrap();
@@ -1209,6 +1209,10 @@ async fn factory_lineage_remembers_a_replayed_missing_stops_id_across_roles() {
         f.ann.subagent_signal(&missing, Some(&a)).await.unwrap();
         assert_eq!(f.ann.factory().await.unwrap().roles[0].runs, 1);
         f.restart().await;
+        assert_eq!(
+            triage_attempts(dir.path()),
+            [(1, a.clone(), "missing".into())]
+        );
         f.ann.role_signal(&start).await.unwrap();
         let done = triage(&work, Ended, Some(json!({"status":"done","exit":"spec"})));
         f.ann.subagent_signal(&done, Some(&a)).await.unwrap();

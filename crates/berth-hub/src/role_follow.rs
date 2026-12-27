@@ -58,7 +58,8 @@ struct Previous {
 enum Attempt {
     New,
     Linked(Previous),
-    Ambiguous,
+    Identified(i64),
+    Ambiguous(Option<String>),
     Duplicate,
 }
 
@@ -69,6 +70,37 @@ fn attempt(
     subagent: Option<&str>,
     status: Option<&str>,
 ) -> Result<Attempt> {
+    if signal.phase == RolePhase::Started && subagent.is_none() {
+        return Ok(Attempt::New);
+    }
+    let mut candidates = db.prepare(
+        "WITH events AS MATERIALIZED (
+           SELECT n, kind, detail, json_extract(detail,'$.started') AS started,
+                  json_extract(detail,'$.replaces') AS replaces,
+                  COALESCE(json_extract(detail,'$.subagent'),json_extract(detail,'$.linked_subagent')) AS child
+           FROM work_item_log WHERE key = ?1 AND run = ?2 AND kind IN ('role_started','role_ended')
+             AND json_extract(detail,'$.work') = ?3 AND json_extract(detail,'$.role') = ?4
+         ), identities AS MATERIALIZED (
+           SELECT json_extract(detail,'$.ended') AS ended, json_extract(detail,'$.subagent') AS child
+           FROM work_item_log WHERE key = ?1 AND kind = 'role_identified'
+         ), attempts AS (
+           SELECT e.n, e.kind, e.detail, e.started, COALESCE(e.child, id.child) AS child
+           FROM events e LEFT JOIN identities id ON id.ended=e.n
+           WHERE e.n NOT IN (SELECT started FROM events WHERE started IS NOT NULL
+                             UNION ALL SELECT replaces FROM events WHERE replaces IS NOT NULL)
+         )
+         SELECT n, started, child, kind='role_ended', json_extract(detail,'$.status'),
+                json_extract(detail,'$.stage_state'),
+                EXISTS(SELECT 1 FROM work_item_log newer WHERE newer.key = ?1 AND newer.n > a.n
+                      AND newer.kind IN ('role_started','role_ended')),
+                COALESCE(json_extract(detail,'$.left_stage'), 0) OR EXISTS(
+                    SELECT 1 FROM work_item_log m WHERE m.key = ?1 AND m.n > a.n
+                      AND m.kind IN ('created','moved') AND (a.kind = 'role_ended'
+                          OR m.to_state IS NOT json_extract(a.detail,'$.stage_state')))
+         FROM attempts a
+         WHERE child = ?5 OR ((?5 IS NULL OR child IS NULL) AND json_extract(detail,'$.ambiguous') IS NOT 1)
+         ORDER BY child = ?5 DESC, kind='role_started' DESC, json_extract(detail,'$.status') IS NULL DESC, n DESC",
+    )?;
     let scope = params![
         followed.work_item,
         followed.run,
@@ -76,95 +108,88 @@ fn attempt(
         signal.role,
         subagent
     ];
-    if subagent.is_some() {
-        let exact = db.query_row(
-            "SELECT n FROM work_item_log WHERE key = ?1 AND run = ?2
-               AND kind IN ('role_started','role_ended')
-               AND json_extract(detail,'$.work') = ?3 AND json_extract(detail,'$.role') = ?4
-               AND COALESCE(json_extract(detail,'$.subagent'),json_extract(detail,'$.linked_subagent')) = ?5
-             ORDER BY n DESC LIMIT 1",
-            scope, |row| row.get(0),
-        ).optional()?;
-        if let Some(n) = exact {
-            let last = previous(db, &followed.work_item, n)?;
-            return Ok(
-                if signal.phase == RolePhase::Started
-                    || (last.ended && (last.status.is_some() || status.is_none()))
-                {
-                    Attempt::Duplicate
-                } else {
-                    Attempt::Linked(last)
-                },
-            );
-        }
-    }
-    if signal.phase == RolePhase::Started {
-        return Ok(Attempt::New);
-    }
-
-    let mut candidates = db.prepare(
-        "WITH latest AS (
-           SELECT MAX(n) AS n,
-                  COALESCE(json_extract(detail,'$.subagent'),json_extract(detail,'$.linked_subagent')) AS child
-           FROM work_item_log WHERE key = ?1 AND run = ?2 AND kind IN ('role_started','role_ended')
-             AND json_extract(detail,'$.work') = ?3 AND json_extract(detail,'$.role') = ?4
-             AND json_extract(detail,'$.ambiguous') IS NOT 1
-           GROUP BY child
-         )
-         SELECT a.n, json_extract(l.detail,'$.status') IS NULL AS pending
-         FROM latest a JOIN work_item_log l ON l.key = ?1 AND l.n = a.n
-         WHERE (?5 IS NULL OR a.child IS NULL)
-           AND (a.child IS NOT NULL OR NOT EXISTS (
-             SELECT 1 FROM work_item_log e WHERE e.key = ?1 AND e.n > a.n AND e.kind = 'role_ended'
-               AND COALESCE(json_extract(e.detail,'$.replaces'),json_extract(e.detail,'$.started')) = a.n))
-         ORDER BY pending DESC, a.n DESC LIMIT 2",
-    )?;
-    let mut rows = candidates.query(scope)?;
-    let Some(first) = rows.next()? else {
-        return Ok(Attempt::New);
-    };
-    let n = first.get(0)?;
-    let pending = first.get::<_, bool>(1)?;
-    if pending && rows.next()?.map(|r| r.get(1)).transpose()?.unwrap_or(false) {
-        return Ok(Attempt::Ambiguous);
-    }
-    let last = previous(db, &followed.work_item, n)?;
-    if !last.ended || (pending && status.is_some()) {
-        return Ok(Attempt::Linked(last));
-    }
-    if (pending || subagent.is_none())
-        && !last.superseded
-        && (status.is_none() || last.status.as_deref() == status)
-    {
-        return Ok(Attempt::Duplicate);
-    }
-    Ok(Attempt::New)
+    let rows = candidates.query_map(scope, |r| {
+        Ok(Previous {
+            n: r.get(0)?,
+            started: r.get(1)?,
+            subagent: r.get(2)?,
+            ended: r.get(3)?,
+            status: r.get(4)?,
+            stage_state: r.get(5)?,
+            superseded: r.get(6)?,
+            left_stage: r.get(7)?,
+        })
+    })?;
+    resolve(rows, signal.phase, subagent, status)
 }
 
-fn previous(db: &Connection, key: &str, n: i64) -> Result<Previous> {
-    Ok(db.query_row(
-        "SELECT kind, json_extract(detail,'$.status'), json_extract(detail,'$.stage_state'),
-                COALESCE(json_extract(detail,'$.subagent'),json_extract(detail,'$.linked_subagent')),
-                json_extract(detail,'$.started'),
-                EXISTS(SELECT 1 FROM work_item_log next WHERE next.key = l.key AND next.n > l.n
-                      AND next.kind IN ('role_started','role_ended')),
-                COALESCE(json_extract(detail,'$.left_stage'), 0) OR EXISTS(
-                    SELECT 1 FROM work_item_log m WHERE m.key = l.key AND m.n > l.n
-                      AND m.kind IN ('created','moved') AND (l.kind = 'role_ended'
-                          OR m.to_state IS NOT json_extract(l.detail,'$.stage_state')))
-         FROM work_item_log l WHERE key = ?1 AND n = ?2",
-        params![key, n],
-        |r| Ok(Previous {
-            n,
-            ended: r.get::<_, String>(0)? == ROLE_ENDED,
-            status: r.get(1)?,
-            stage_state: r.get(2)?,
-            subagent: r.get(3)?,
-            started: r.get(4)?,
-            superseded: r.get(5)?,
-            left_stage: r.get(6)?,
-        }),
-    )?)
+fn resolve(
+    mut rows: impl Iterator<Item = rusqlite::Result<Previous>>,
+    phase: RolePhase,
+    subagent: Option<&str>,
+    status: Option<&str>,
+) -> Result<Attempt> {
+    let Some(last) = rows.next().transpose()? else {
+        return Ok(Attempt::New);
+    };
+    let exact = subagent.is_some() && last.subagent.as_deref() == subagent;
+    if phase == RolePhase::Started {
+        return Ok(if exact {
+            Attempt::Duplicate
+        } else {
+            Attempt::New
+        });
+    }
+    if exact {
+        return Ok(
+            if last.ended && (last.status.is_some() || status.is_none()) {
+                Attempt::Duplicate
+            } else {
+                Attempt::Linked(last)
+            },
+        );
+    }
+    if last.ended && last.status.is_some() {
+        return Ok(
+            if subagent.is_none()
+                && !last.superseded
+                && (status.is_none() || last.status.as_deref() == status)
+            {
+                Attempt::Duplicate
+            } else {
+                Attempt::New
+            },
+        );
+    }
+    let mut ambiguous = false;
+    for other in rows {
+        let other = other?;
+        if other.ended != last.ended || (other.ended && other.status.is_some()) {
+            break;
+        }
+        if last.ended
+            || subagent.is_some()
+            || last.subagent.is_some()
+            || other.subagent.is_some()
+            || last.left_stage
+            || other.left_stage
+            || last.stage_state != other.stage_state
+        {
+            return Ok(Attempt::Ambiguous(None));
+        }
+        ambiguous = true;
+    }
+    if ambiguous {
+        return Ok(Attempt::Ambiguous(last.stage_state));
+    }
+    if last.ended && status.is_none() {
+        return Ok(if subagent.is_some() {
+            Attempt::Identified(last.n)
+        } else {
+            Attempt::Duplicate
+        });
+    }
+    Ok(Attempt::Linked(last))
 }
 
 fn followed(db: &Connection, member: &str, work: &str) -> Result<Option<Followed>> {
@@ -230,7 +255,17 @@ fn apply(db: &Connection, followed: &Followed, event: &Observation) -> Result<Op
     let attempt = attempt(db, followed, signal, subagent, status)?;
     let (stage_state, left_stage) = match &attempt {
         Attempt::Duplicate => return Ok(None),
-        Attempt::Ambiguous => (None, true),
+        Attempt::Identified(ended) => {
+            work_items::note(
+                db,
+                work_item,
+                "role_identified",
+                Some(run),
+                json!({"ended":ended, "subagent":subagent}),
+            )?;
+            return Ok(None);
+        }
+        Attempt::Ambiguous(stage) => (stage.as_deref(), stage.as_deref() != Some(&current)),
         Attempt::New => (
             follow
                 .states
@@ -265,7 +300,7 @@ fn apply(db: &Connection, followed: &Followed, event: &Observation) -> Result<Op
                 detail["linked_subagent"] = json!(last.subagent);
             }
         }
-        Attempt::Ambiguous => detail["ambiguous"] = json!(true),
+        Attempt::Ambiguous(_) => detail["ambiguous"] = json!(true),
         _ => {}
     }
     work_items::note(db, work_item, kind, Some(run), detail)?;
