@@ -289,7 +289,6 @@ fn transcript_inputs(
 #[test]
 fn live_tokens_exclude_incomplete_measurements_without_losing_stored_counts() {
     use crate::registry::tests::{seed_agent, seed_projects, seed_worktree, test_daemon};
-    use berth_core::AgentKind;
     let daemon = test_daemon();
     seed_projects(&daemon, &["p"]);
     seed_worktree(&daemon, "p", "w", "/tmp/p", true);
@@ -302,7 +301,7 @@ fn live_tokens_exclude_incomplete_measurements_without_losing_stored_counts() {
     std::fs::write(&path, format!("{row}\n")).unwrap();
     let input = AgentTranscript {
         agent: AgentId("a1".into()),
-        kind: AgentKind::Claude,
+        kind: crate::agent::claude::KIND,
         home: dir.path().to_owned(),
         profile: None,
         cwd: dir.path().to_owned(),
