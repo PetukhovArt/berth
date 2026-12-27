@@ -25,7 +25,7 @@
 use crate::agent;
 use berth_core::{AgentId, AgentKind, ModelTokens, TokenUsage};
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
@@ -54,11 +54,13 @@ pub(crate) struct UsageTailer {
 }
 
 /// Where one conversation has been read to, and what it came to.
+#[derive(Default)]
 struct Cursor {
     session_id: String,
     path: PathBuf,
     offset: u64,
     total: TokenUsage,
+    counted_messages: HashSet<Box<str>>,
     /// The last `/rename` title seen. Claude re-appends the same line all
     /// the time and a new cursor re-reads old ones, so this is the name the
     /// conversation holds, not news of a rename: the store tells the two
@@ -111,9 +113,7 @@ impl UsageTailer {
                     Cursor {
                         session_id: session_id.to_string(),
                         path,
-                        offset: 0,
-                        total: TokenUsage::default(),
-                        title: None,
+                        ..Cursor::default()
                     },
                 );
             }
@@ -165,6 +165,7 @@ fn advance(cursor: &mut Cursor) -> bool {
         // now sits at that path (a `/clear`, a compaction rewrite).
         cursor.offset = 0;
         cursor.total = TokenUsage::default();
+        cursor.counted_messages = HashSet::new();
     }
     if len == cursor.offset {
         return true;
@@ -176,34 +177,16 @@ fn advance(cursor: &mut Cursor) -> bool {
     if file.read_to_end(&mut chunk).is_err() {
         return false;
     }
-    let (add, title, consumed) = tally(&chunk);
-    for model in &add.by_model {
-        cursor.total.add(&model.model, model);
-    }
-    if title.is_some() {
-        cursor.title = title;
-    }
+    let consumed = tally(cursor, &chunk);
     cursor.offset += consumed as u64;
     true
 }
 
-/// Sum `message.usage` over every assistant line in `chunk`. Returns the
-/// tally, the last `/rename` title, and how many bytes were consumed: a
-/// trailing partial line is **not** consumed, so the next sweep re-reads it
-/// whole.
-///
-/// That rule is what makes incremental tailing correct at all — Claude
-/// appends while this reads, so the last line is routinely half-written.
-/// Bytes rather than `&str` for the same reason: a chunk can end mid
-/// codepoint, and a lossy conversion would move the byte offsets the rule
-/// depends on.
-fn tally(chunk: &[u8]) -> (TokenUsage, Option<String>, usize) {
+fn tally(cursor: &mut Cursor, chunk: &[u8]) -> usize {
     let Some(last) = chunk.iter().rposition(|b| *b == b'\n') else {
-        return (TokenUsage::default(), None, 0);
+        return 0;
     };
     let consumed = last + 1;
-    let mut out = TokenUsage::default();
-    let mut title = None;
     for line in chunk[..consumed].split(|b| *b == b'\n') {
         // A malformed line is skipped, not fatal: the fail-soft posture the
         // other transcript reader already takes.
@@ -212,7 +195,7 @@ fn tally(chunk: &[u8]) -> (TokenUsage, Option<String>, usize) {
         };
         if entry.r#type == "custom-title" {
             if let Some(t) = entry.custom_title.filter(|t| !t.trim().is_empty()) {
-                title = Some(t);
+                cursor.title = Some(t);
             }
             continue;
         }
@@ -229,9 +212,17 @@ fn tally(chunk: &[u8]) -> (TokenUsage, Option<String>, usize) {
         if model == "<synthetic>" {
             continue;
         }
-        out.add(&model, &usage.into_tokens());
+        let Some(tokens) = usage.into_tokens() else {
+            continue;
+        };
+        if let Some(id) = message.id.filter(|id| !id.trim().is_empty()) {
+            if tokens != ModelTokens::default() && !cursor.counted_messages.insert(id) {
+                continue;
+            }
+        }
+        cursor.total.add(&model, &tokens);
     }
-    (out, title, consumed)
+    consumed
 }
 
 #[derive(Deserialize)]
@@ -245,50 +236,67 @@ struct Entry {
 
 #[derive(Deserialize)]
 struct Message {
+    id: Option<Box<str>>,
     model: Option<String>,
     usage: Option<Usage>,
 }
 
+fn present_count<'de, D: serde::Deserializer<'de>>(field: D) -> Result<Option<u64>, D::Error> {
+    u64::deserialize(field).map(Some)
+}
+
 #[derive(Deserialize)]
 struct Usage {
-    #[serde(default)]
-    input_tokens: u64,
-    #[serde(default)]
-    output_tokens: u64,
-    #[serde(default)]
-    cache_read_input_tokens: u64,
+    #[serde(default, deserialize_with = "present_count")]
+    input_tokens: Option<u64>,
+    #[serde(default, deserialize_with = "present_count")]
+    output_tokens: Option<u64>,
+    #[serde(default, deserialize_with = "present_count")]
+    cache_read_input_tokens: Option<u64>,
     /// Present on older lines only, and superseded by `cache_creation`
     /// when both are there — the two report the same total.
-    #[serde(default)]
-    cache_creation_input_tokens: u64,
+    #[serde(default, deserialize_with = "present_count")]
+    cache_creation_input_tokens: Option<u64>,
     cache_creation: Option<CacheCreation>,
 }
 
 #[derive(Deserialize)]
 struct CacheCreation {
-    #[serde(default)]
-    ephemeral_5m_input_tokens: u64,
-    #[serde(default)]
-    ephemeral_1h_input_tokens: u64,
+    #[serde(default, deserialize_with = "present_count")]
+    ephemeral_5m_input_tokens: Option<u64>,
+    #[serde(default, deserialize_with = "present_count")]
+    ephemeral_1h_input_tokens: Option<u64>,
 }
 
 impl Usage {
-    fn into_tokens(self) -> ModelTokens {
+    fn into_tokens(self) -> Option<ModelTokens> {
         // The two cache write tiers price differently, so they stay apart
         // all the way to the price table. A line carrying only the legacy
         // flat field folds into 5m, Claude's default TTL.
         let (write_5m, write_1h) = match self.cache_creation {
             Some(c) => (c.ephemeral_5m_input_tokens, c.ephemeral_1h_input_tokens),
-            None => (self.cache_creation_input_tokens, 0),
+            None => (self.cache_creation_input_tokens, Some(0)),
         };
-        ModelTokens {
-            model: String::new(),
-            input: self.input_tokens,
-            output: self.output_tokens,
-            cache_read: self.cache_read_input_tokens,
-            cache_write_5m: write_5m,
-            cache_write_1h: write_1h,
+        let counts = [
+            self.input_tokens,
+            self.output_tokens,
+            self.cache_read_input_tokens,
+            write_5m,
+            write_1h,
+        ];
+        if counts.contains(&None) && counts.iter().flatten().all(|&count| count == 0) {
+            return None;
         }
+        let [input, output, cache_read, cache_write_5m, cache_write_1h] =
+            counts.map(Option::unwrap_or_default);
+        Some(ModelTokens {
+            model: String::new(),
+            input,
+            output,
+            cache_read,
+            cache_write_5m,
+            cache_write_1h,
+        })
     }
 }
 
@@ -333,7 +341,9 @@ mod tests {
         // Half an appended line, as a live transcript routinely ends.
         chunk.push_str(&assistant("claude-opus-5", 500, 500, LEGACY)[..20]);
 
-        let (usage, _, consumed) = tally(chunk.as_bytes());
+        let mut cursor = Cursor::default();
+        let consumed = tally(&mut cursor, chunk.as_bytes());
+        let usage = cursor.total;
         assert_eq!(consumed, complete, "a partial line must not be consumed");
         assert_eq!(usage.by_model.len(), 1, "synthetic and user lines counted");
         let opus = tokens_of(&usage, "claude-opus-5");
@@ -348,9 +358,13 @@ mod tests {
 
     #[test]
     fn a_chunk_with_no_newline_consumes_nothing() {
-        let (usage, _, consumed) = tally(assistant("claude-opus-5", 1, 1, LEGACY).as_bytes());
+        let mut cursor = Cursor::default();
+        let consumed = tally(
+            &mut cursor,
+            assistant("claude-opus-5", 1, 1, LEGACY).as_bytes(),
+        );
         assert_eq!(consumed, 0);
-        assert!(usage.by_model.is_empty());
+        assert!(cursor.total.by_model.is_empty());
     }
 
     fn write(path: &Path, text: &str) {
@@ -368,6 +382,88 @@ mod tests {
         }
     }
 
+    fn message(id: &str, input: u64) -> String {
+        format!(
+            r#"{{"type":"assistant","message":{{"id":"{id}","model":"m","usage":{{"input_tokens":{input}}}}}}}"#
+        )
+    }
+
+    #[test]
+    fn only_the_first_positive_usage_counts_across_sweeps_and_on_replay() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.jsonl");
+        let agents = [agent_at(&path, "session")];
+        let agent = &agents[0].agent;
+        let mut tailer = UsageTailer::default();
+        let zero = message("a", 0);
+        let first = message("a", 10);
+        let other = message("b", 10);
+        let mut text = format!("{zero}\n");
+        write(&path, &text);
+        assert!(tailer.sweep(&agents).tokens[agent].by_model.is_empty());
+
+        text.push_str(&format!("{first}\n{first}\n{zero}\n"));
+        write(&path, &text);
+        assert_eq!(
+            tokens_of(&tailer.sweep(&agents).tokens[agent], "m").input,
+            10
+        );
+
+        text.push_str(&format!("{}\n{other}", message("a", 99)));
+        write(&path, &text);
+        assert_eq!(
+            tokens_of(&tailer.sweep(&agents).tokens[agent], "m").input,
+            10
+        );
+
+        text.push('\n');
+        write(&path, &text);
+        let total = tailer.sweep(&agents).tokens;
+        assert_eq!(tokens_of(&total[agent], "m").input, 20);
+        assert_eq!(UsageTailer::default().sweep(&agents).tokens, total);
+    }
+
+    #[test]
+    fn explicit_zeros_reach_stored_usage_without_reserving_the_message_id() {
+        use crate::registry::tests::{seed_agent, seed_projects, seed_worktree, test_daemon};
+        use crate::usage_store;
+
+        let daemon = test_daemon();
+        seed_projects(&daemon, &["p"]);
+        seed_worktree(&daemon, "p", "w", "/tmp/p", true);
+        seed_agent(&daemon, "a1", "w", Some("session"));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.jsonl");
+        let agents = [agent_at(&path, "session")];
+        let mut tailer = UsageTailer::default();
+        let rows = [
+            r#"{"type":"assistant","message":{"id":"a","model":"m","usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0}}}}"#,
+            r#"{"type":"assistant","message":{"model":"legacy","usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}"#,
+            r#"{"type":"assistant","message":{"model":"partial","usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0}}}}"#,
+            r#"{"type":"assistant","message":{"id":"a","model":"m","usage":{"input_tokens":12,"output_tokens":null}}}"#,
+            r#"{"type":"assistant","message":{"model":"legacy","usage":{"input_tokens":12,"cache_creation_input_tokens":null}}}"#,
+            r#"{"type":"assistant","message":{"model":"m","usage":{"input_tokens":12,"cache_creation":{"ephemeral_1h_input_tokens":null}}}}"#,
+        ]
+        .join("\n");
+        write(&path, &format!("{rows}\n"));
+        let first = tailer.sweep(&agents);
+        assert_eq!(first.tokens[&agents[0].agent].by_model.len(), 2);
+        usage_store::record(&daemon.store, &first).unwrap();
+        let reply =
+            usage_store::get(&daemon.store, Some(&agents[0].agent), &Default::default()).unwrap();
+        let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        let expected = ["m", "legacy"].map(|model| ModelTokens {
+            model: model.into(),
+            ..Default::default()
+        });
+        assert_eq!(reply["agents"][0]["by_model"], serde_json::json!(expected));
+
+        let next = message("a", 9);
+        write(&path, &format!("{rows}\n{next}\n{next}\n"));
+        let second = tailer.sweep(&agents);
+        assert_eq!(tokens_of(&second.tokens[&agents[0].agent], "m").input, 9);
+    }
+
     /// The three state transitions that decide whether a total is right:
     /// a grown file adds only its tail, a shrunk one starts over, and a
     /// resume is a different conversation.
@@ -376,7 +472,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sid = "11111111-1111-1111-1111-111111111111";
         let path = dir.path().join(format!("{sid}.jsonl"));
-        write(&path, &format!("{}\n", assistant("m", 10, 0, LEGACY)));
+        let first_row = message("a", 10);
+        write(&path, &format!("{first_row}\n{first_row}\n"));
 
         let mut tailer = UsageTailer::default();
         let agents = [agent_at(&path, sid)];
@@ -390,19 +487,21 @@ mod tests {
         write(
             &path,
             &format!(
-                "{}\n{}\n",
-                assistant("m", 10, 0, LEGACY),
-                assistant("m", 5, 0, LEGACY)
+                "{first_row}\n{first_row}\n{}\n{}\n{}\n{}\n",
+                assistant("m", 1, 0, LEGACY),
+                assistant("m", 1, 0, LEGACY),
+                message(" ", 2),
+                message(" ", 2)
             ),
         );
         let second = tailer.sweep(&agents);
         assert_eq!(
             tokens_of(&second.tokens[&AgentId("a1".into())], "m").input,
-            15
+            16
         );
 
         // Shrunk: a different file now sits at that path.
-        write(&path, &format!("{}\n", assistant("m", 3, 0, LEGACY)));
+        write(&path, &format!("{}\n", message("a", 3)));
         let third = tailer.sweep(&agents);
         assert_eq!(
             tokens_of(&third.tokens[&AgentId("a1".into())], "m").input,
@@ -412,7 +511,7 @@ mod tests {
         // Resumed: a new session id is a new conversation, from zero.
         let sid2 = "22222222-2222-2222-2222-222222222222";
         let path2 = dir.path().join(format!("{sid2}.jsonl"));
-        write(&path2, &format!("{}\n", assistant("m", 1, 0, LEGACY)));
+        write(&path2, &format!("{}\n", message("a", 1)));
         let fourth = tailer.sweep(&[agent_at(&path2, sid2)]);
         assert_eq!(
             tokens_of(&fourth.tokens[&AgentId("a1".into())], "m").input,
