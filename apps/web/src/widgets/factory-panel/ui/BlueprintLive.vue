@@ -34,7 +34,7 @@ const elsewhere = computed(() => rows.value.filter(row => props.stateId && row.i
     <strong v-if="stateId">{{ stateId }}</strong>
     <span v-if="!unavailable && !items.length">{{ t('factory.livePanel.empty') }}</span>
     <span v-else-if="!unavailable && !here.length">{{ t('factory.livePanel.noneHere') }}</span>
-    <template v-for="({ item, id, otherVersion, limits }, i) in [...here, ...elsewhere]" :key="item.key">
+    <template v-for="({ item, id, otherVersion, limits }, i) in [...here, ...elsewhere]" :key="`${item.hub}/${item.key}`">
       <strong v-if="i === here.length">{{ t('factory.livePanel.other') }}</strong>
       <article data-testid="factory-live-item">
         <strong>{{ item.key }}</strong>

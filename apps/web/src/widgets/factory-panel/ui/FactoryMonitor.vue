@@ -285,7 +285,7 @@ function openRouterSettings() {
         <footer>
           <span>{{ t('factory.control.items') }} · {{ items.length }}</span>
           <span class="hint-foot">{{ t('factory.control.clickStageHint') }}</span>
-          <VButton v-for="item in items" :key="item.key" text size="small" :label="item.key + ' · ' + item.state" @click="openChannelFor(item.key)" />
+          <VButton v-for="item in items" :key="`${item.hub}/${item.key}`" text size="small" :label="item.key + ' · ' + item.state" @click="openChannelFor(item.key)" />
         </footer>
       </template>
 
