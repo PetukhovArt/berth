@@ -28,10 +28,11 @@ pub(crate) async fn spent(daemon: &Arc<Daemon>, agent: &AgentId) -> Option<Spent
         Some(transcript) => {
             let id = agent.clone();
             tokio::task::spawn_blocking(move || {
-                UsageTailer::default()
-                    .sweep(&[transcript])
-                    .tokens
-                    .remove(&id)
+                let mut sweep = UsageTailer::default().sweep(&[transcript]);
+                if sweep.partial.contains(&id) {
+                    return None;
+                }
+                sweep.tokens.remove(&id)
             })
             .await
             .ok()

@@ -783,6 +783,10 @@ const MIGRATIONS: &[&str] = &[
       UPDATE usage_cursors SET message_origins = message_origins - 1 WHERE source = OLD.source;
     END;
     ",
+    "
+    ALTER TABLE agent_usage ADD COLUMN partial INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE agent_usage ADD COLUMN total_known INTEGER NOT NULL DEFAULT 1;
+    ",
 ];
 
 pub struct Store {

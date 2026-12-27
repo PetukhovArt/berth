@@ -199,6 +199,10 @@ fn with_usage(mut document: Value, usage: &HashMap<String, Value>) -> Value {
             row["tokens"] = found
                 .as_ref()
                 .map_or(Value::Null, |u| u["by_model"].clone());
+            row["tokens_partial"] = found.as_ref().map_or(Value::Null, |u| u["partial"].clone());
+            row["token_total_known"] = found
+                .as_ref()
+                .map_or(Value::Null, |u| u["total_known"].clone());
             row["cost"] = found.map_or(Value::Null, |u| u["cost"].clone());
         }
     }

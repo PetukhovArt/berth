@@ -19,6 +19,7 @@ pub(crate) mod window;
 pub const KIND: AgentKind = AgentKind::Claude;
 
 pub static PROFILE: Profile = Profile {
+    meter: Some(&crate::usage::CLAUDE),
     terminal: Some(Terminal {
         program: "claude",
         args,

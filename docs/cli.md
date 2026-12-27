@@ -754,9 +754,18 @@ read it, the window has already reset, or reading is off in the config, as `clau
 `attention`, `alive`, `archived`, `kind`, `model`, `status_changed_at` (epoch ms), `workspace`,
 `project`, `branch` and `path`. `attention` is `"needs_feedback"` when the agent waits on a
 permission prompt or question, `"unseen"` when it finished a turn nobody has read, `"terminated"`
-when its process died mid-run, else `null`. `tokens` is the token count by model berth read from
-the CLI's transcript (Claude only; `null` when not measured) and `cost` its price from the rates of
-the team account the session runs on or from `model_rates` (`null` when a model has no rate).
+when its process died mid-run, else `null`. `tokens` lists measured counts by model for Claude, Codex,
+Grok and Antigravity. `tokens_partial` indicates incomplete data, including missing model or
+cache details. `token_total_known` says whether the counts can be summed for a complete token
+total. A known total can include tokens attributed to `unknown`. All three fields are `null`
+without a measurement. `cost` estimates the API price from team rates or `model_rates`. It is
+`null` for partial, unavailable or unrated usage. A price estimate is separate from billing.
+
+Older Claude entries with some positive counts can omit other token fields. In that case
+Berth keeps the reported counts, sets `tokens_partial` to `true` and `token_total_known` to
+`false`, and leaves `cost` at `null`. Treat zeroes in these partial rows as placeholders.
+An explicit `null` in a required numeric field invalidates the entry. A complete all-zero
+entry counts as a measurement and leaves its message ID available for a later positive entry.
 
 `<session>` is an id, a unique id prefix or an exact name. `send` returns
 `{"ok": true, "session": {"id", "name"}, "submitted": true, "bytes": N}`. It refuses a session

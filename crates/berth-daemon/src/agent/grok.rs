@@ -12,6 +12,7 @@ use std::path::Path;
 mod limits;
 
 pub static PROFILE: Profile = Profile {
+    meter: Some(&crate::usage::GROK),
     terminal: Some(Terminal {
         program: "grok",
         args,

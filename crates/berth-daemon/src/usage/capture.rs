@@ -1,4 +1,4 @@
-use super::{approved_path, valid_id, Entry, Measurement};
+use super::{meters::Entry, sources::approved_path, valid_id};
 use crate::model_access::{
     delivery::{self, Cursor, Enqueued},
     ownership::{self, Owner},
@@ -77,7 +77,9 @@ fn conversation(daemon: &Daemon, id: &AgentId) -> Result<()> {
     };
     if input.kind != claude::KIND
         || latest.agent_kind != input.kind
-        || input.projects != crate::orphans::projects_dir(latest.profile.as_deref())
+        || input.profile != latest.profile
+        || Some(input.home.join("projects"))
+            != crate::orphans::projects_dir(latest.profile.as_deref())
     {
         return Ok(());
     }
@@ -285,10 +287,19 @@ impl Source<'_> {
             && entry.agent_id.as_deref() == child
             && entry.is_sidechain.unwrap_or_default() == child.is_some();
         let timestamp = entry.timestamp.take();
-        let Some(Measurement { id, model, usage }) = entry.measurement() else {
+        let measured = match entry.measured() {
+            Ok(Some(measured)) => measured,
+            Ok(None) => return Ok(None),
+            Err(()) => {
+                *partial = true;
+                return Ok(None);
+            }
+        };
+        let Some(model) = measured.model else {
             return Ok(None);
         };
-        let buckets = usage.buckets();
+        let id = measured.id;
+        let buckets = measured.usage.buckets();
         if !buckets.positive() {
             return Ok(None);
         }

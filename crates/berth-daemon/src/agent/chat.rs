@@ -4,6 +4,7 @@ use berth_core::AgentKind;
 
 const fn chat_only(setup: &'static Setup) -> Profile {
     Profile {
+        meter: None,
         terminal: None,
         history: None,
         limits: None,

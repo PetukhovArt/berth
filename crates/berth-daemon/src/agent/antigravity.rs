@@ -12,6 +12,7 @@ pub(crate) mod session;
 mod trust;
 
 pub static PROFILE: Profile = Profile {
+    meter: Some(&crate::usage::ANTIGRAVITY),
     terminal: Some(Terminal {
         program: "agy",
         args,
@@ -71,7 +72,8 @@ pub static PROFILE: Profile = Profile {
 };
 
 fn user_dir() -> Option<std::path::PathBuf> {
-    berth_core::env::home_dir().map(|home| home.join(".gemini").join("antigravity-cli"))
+    berth_core::cli_profiles::shared_home(berth_core::AgentKind::Antigravity)
+        .map(|home| berth_core::cli_profiles::antigravity_data_dir(&home))
 }
 
 fn title(

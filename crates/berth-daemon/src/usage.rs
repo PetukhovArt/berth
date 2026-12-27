@@ -1,31 +1,33 @@
-//! Claude token spend, read out of the CLI's own transcripts.
-//!
-//! The daemon never sees usage data any other way: hook payloads carry no
-//! token fields, and nothing else on the machine records what a turn cost
-//! (`stats-cache.json` has a `costUSD` and it is 0 on a subscription plan).
-//! So this tails each live Claude session's `~/.claude/projects/<slug>/
-//! <session-id>.jsonl`, summing `message.usage` over the assistant lines,
-//! reading only the bytes appended since the last pass.
-//!
-//! `usage.iterations[]` repeats the same numbers a second time,
-//! and the flat `cache_creation_input_tokens` repeats what the nested
-//! `cache_creation` object splits into tiers. Only the top-level fields
-//! below are read.
-//!
-//! The same pass picks up the title a user gives the conversation with
-//! Claude's `/rename` (a `custom-title` line), since it already reads every
-//! appended byte.
-
 mod capture;
-pub(crate) use capture::capture;
-
 use crate::{agent, registry::Daemon};
-use berth_core::model_access::usage::UsageBuckets;
 use berth_core::{AgentId, AgentKind, ModelTokens, TokenUsage};
-use serde::Deserialize;
+pub(crate) use capture::capture;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+
+mod meters;
+mod sources;
+
+pub(crate) use meters::{ANTIGRAVITY, CLAUDE, CODEX, GROK};
+
+pub(crate) struct Meter {
+    profile_home: fn(&str) -> Option<PathBuf>,
+    locate: fn(&AgentTranscript, &str) -> Option<PathBuf>,
+    reader: Reader,
+    root: HistoryRoot,
+}
+
+enum HistoryRoot {
+    SharedSessions,
+    Synced(&'static str),
+    Project,
+}
+
+enum Reader {
+    Lines(fn(&mut Cursor, &[u8])),
+    Snapshot(fn(&mut Cursor, &[u8]) -> bool),
+}
 
 /// What the tailer needs to find and attribute one conversation.
 pub(crate) struct AgentTranscript {
@@ -33,18 +35,18 @@ pub(crate) struct AgentTranscript {
     pub kind: AgentKind,
     /// Where the session runs (its worktree's path).
     pub cwd: PathBuf,
+    pub home: PathBuf,
+    pub profile: Option<String>,
     /// CLI session id; None until the first hook lands.
     pub session_id: Option<String>,
     pub hinted: Option<PathBuf>,
-    pub projects: Option<PathBuf>,
 }
 
 pub(crate) fn transcript_of(daemon: &Daemon, id: &AgentId) -> Option<AgentTranscript> {
     let agent = daemon.store.get_agent(id).ok().flatten()?;
-    let kind = agent.kind.of_chat_row(agent.acp_provider.as_deref());
-    if !agent::transcripts(kind) {
-        return None;
-    }
+    let provider = agent.acp_provider.as_deref();
+    let kind = agent.kind.of_chat_row(provider);
+    let home = agent::of(kind).meter?.home(kind, provider)?;
     let cwd = daemon
         .store
         .get_worktree(&agent.worktree_id)
@@ -54,135 +56,110 @@ pub(crate) fn transcript_of(daemon: &Daemon, id: &AgentId) -> Option<AgentTransc
     Some(AgentTranscript {
         agent: id.clone(),
         kind,
+        home,
+        profile: provider
+            .filter(|id| berth_core::AgentKind::is_named_profile(id))
+            .map(str::to_owned),
         cwd,
         session_id: agent.session_id.clone(),
         hinted: daemon.transcript_path(id),
-        projects: crate::orphans::projects_dir(agent.acp_provider.as_deref()),
     })
 }
 
-/// Stateful, single-owner tailer. One instance, owned by the daemon's
-/// sampler loop — the byte offsets only mean anything in sequence.
 #[derive(Default)]
 pub(crate) struct UsageTailer {
-    /// Keyed by agent, never by path: a Resume gives a new session id and
-    /// so a new path, and that is a *different* conversation whose total
-    /// starts at zero. Keying by path would both leak an entry per
-    /// conversation for the daemon's life and carry the old total over.
     by_agent: HashMap<AgentId, Cursor>,
 }
 
-/// Where one conversation has been read to, and what it came to.
 #[derive(Default)]
 struct Cursor {
     session_id: String,
-    projects: Option<PathBuf>,
+    kind: AgentKind,
+    home: PathBuf,
     path: PathBuf,
     offset: u64,
+    modified: Option<std::time::SystemTime>,
+    anchor: Option<(usize, u64)>,
     total: TokenUsage,
-    counted_messages: HashSet<Box<str>>,
-    /// The last `/rename` title seen. Claude re-appends the same line all
-    /// the time and a new cursor re-reads old ones, so this is the name the
-    /// conversation holds, not news of a rename: the store tells the two
-    /// apart (`Store::adopt_cli_title`).
     title: Option<String>,
+    counted: HashSet<Evidence>,
+    previous: Option<meters::Counts>,
+    model: Option<String>,
+    effort: Option<String>,
+    partial: bool,
+    omitted: bool,
+    missing: bool,
+    pending: bool,
+    reasoning: (u64, u64),
+}
+
+#[derive(Hash, Eq, PartialEq)]
+enum Evidence {
+    Message(Box<str>),
+    Step(u64),
+    Counter,
+    Turn(u64),
+    Unidentified,
+}
+
+impl Cursor {
+    fn record(
+        &mut self,
+        evidence: Evidence,
+        model: Option<String>,
+        amount: ModelTokens,
+        reasoning: Option<u64>,
+    ) {
+        if [
+            amount.input,
+            amount.output,
+            amount.cache_read,
+            amount.cache_write_5m,
+            amount.cache_write_1h,
+        ]
+        .iter()
+        .any(|&v| v > u32::MAX as u64)
+        {
+            self.missing = true;
+            return;
+        }
+        let model = model.filter(|s| {
+            !s.is_empty()
+                && s.len() <= 128
+                && !s.starts_with("sk-")
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_.:/+@[]()".contains(&c))
+        });
+        self.partial |= model.is_none()
+            || model.as_deref() == Some("unknown")
+            || reasoning.is_some_and(|tokens| tokens > amount.output);
+        let mut model = model.as_deref().unwrap_or("unknown");
+        if self.total.by_model.len() >= 64 && !self.total.by_model.iter().any(|m| m.model == model)
+        {
+            self.partial = true;
+            model = "unknown";
+        }
+        match evidence {
+            Evidence::Unidentified => self.omitted |= amount != ModelTokens::default(),
+            Evidence::Counter => (),
+            _ => {
+                if amount != ModelTokens::default() && !self.counted.insert(evidence) {
+                    return;
+                }
+            }
+        }
+        self.total.add(model, &amount);
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct Sweep {
     pub tokens: HashMap<AgentId, TokenUsage>,
     pub sessions: HashMap<AgentId, String>,
-    /// The `/rename` title each measured conversation holds, if any.
     pub titles: Vec<(AgentId, String)>,
-}
-
-impl UsageTailer {
-    /// One pass, reading only the bytes appended since the last one.
-    /// Blocking; call via spawn_blocking.
-    ///
-    /// An agent absent from `tokens` was **not measured** — a Codex
-    /// session, one with no session id yet, or one whose transcript
-    /// could not be located. Never read that as zero. An agent measured
-    /// with nothing spent is present with an empty `by_model`.
-    pub(crate) fn sweep(&mut self, agents: &[AgentTranscript]) -> Sweep {
-        let mut out = Sweep::default();
-        for agent in agents {
-            if !agent::transcripts(agent.kind) {
-                continue;
-            }
-            let Some(session_id) = agent.session_id.as_deref() else {
-                continue;
-            };
-            // A resume replaced the conversation: drop what the old one
-            // came to rather than keep adding to it.
-            let stale = self
-                .by_agent
-                .get(&agent.agent)
-                .is_some_and(|c| c.session_id != session_id || c.projects != agent.projects);
-            if stale {
-                self.by_agent.remove(&agent.agent);
-            }
-            if !self.by_agent.contains_key(&agent.agent) {
-                // Resolution is the expensive step, so it happens once per
-                // conversation and the answer lives in the cursor.
-                let Some(path) = resolve(agent, session_id) else {
-                    continue;
-                };
-                self.by_agent.insert(
-                    agent.agent.clone(),
-                    Cursor {
-                        session_id: session_id.to_string(),
-                        projects: agent.projects.clone(),
-                        path,
-                        ..Cursor::default()
-                    },
-                );
-            }
-            let cursor = self.by_agent.get_mut(&agent.agent).expect("just inserted");
-            if !advance(cursor) {
-                continue;
-            }
-            out.tokens.insert(agent.agent.clone(), cursor.total.clone());
-            out.sessions
-                .insert(agent.agent.clone(), cursor.session_id.clone());
-            if let Some(title) = &cursor.title {
-                out.titles.push((agent.agent.clone(), title.clone()));
-            }
-        }
-        // Agents that went away take their cursors with them.
-        self.by_agent
-            .retain(|id, _| agents.iter().any(|a| &a.agent == id));
-        out
-    }
-}
-
-/// Cheapest and most authoritative first. The hint has to name this
-/// session's id to be used: it is the *last* path the hooks reported, and
-/// a resume moves on before the next hook lands.
-fn resolve(agent: &AgentTranscript, session_id: &str) -> Option<PathBuf> {
-    let root = agent.projects.as_deref()?;
-    approved_path(agent, session_id).or_else(|| {
-        let path = crate::orphans::find_transcript_under(root, session_id)?;
-        inside(root, &path, session_id)
-    })
-}
-
-fn approved_path(agent: &AgentTranscript, session_id: &str) -> Option<PathBuf> {
-    if !valid_id(session_id) {
-        return None;
-    }
-    let root = agent.projects.as_deref()?;
-    if let Some(hint) = agent.hinted.as_deref() {
-        if let Some(path) = inside(root, hint, session_id) {
-            return Some(path);
-        }
-    }
-    let slug = crate::orphans::slug(&berth_core::paths::canonical_or_raw(&agent.cwd));
-    inside(
-        root,
-        &root.join(slug).join(format!("{session_id}.jsonl")),
-        session_id,
-    )
+    pub partial: HashSet<AgentId>,
+    pub incomplete: HashSet<AgentId>,
+    pub replacements: HashSet<AgentId>,
 }
 
 fn valid_id(id: &str) -> bool {
@@ -193,202 +170,132 @@ fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
-fn inside(root: &Path, path: &Path, session: &str) -> Option<PathBuf> {
-    let canonical = root.canonicalize().ok()?;
-    let parent = path.parent()?.parent()?;
-    if parent != root && parent != canonical && parent != berth_core::paths::canonical_or_raw(root)
-    {
-        return None;
+impl UsageTailer {
+    pub(crate) fn sweep(&mut self, agents: &[AgentTranscript]) -> Sweep {
+        let mut out = Sweep::default();
+        for agent in agents {
+            let Some(meter) = agent::of(agent.kind).meter else {
+                continue;
+            };
+            let Some(sid) = agent.session_id.as_deref().filter(|id| valid_id(id)) else {
+                continue;
+            };
+            let cursor = self.by_agent.entry(agent.agent.clone()).or_default();
+            if cursor.session_id != sid
+                || cursor.kind != agent.kind
+                || cursor.home != agent.home
+                || !cursor.path.is_file()
+            {
+                let Some(path) = (meter.locate)(agent, sid) else {
+                    continue;
+                };
+                *cursor = Cursor {
+                    session_id: sid.to_owned(),
+                    kind: agent.kind,
+                    home: agent.home.clone(),
+                    path,
+                    ..Default::default()
+                };
+            }
+            let Some(path) = sources::scoped(meter, agent, &cursor.path) else {
+                continue;
+            };
+            let Ok(Some(len)) = advance(cursor, &path, &meter.reader) else {
+                continue;
+            };
+            let interrupted = cursor.missing || cursor.pending;
+            if cursor.omitted && !interrupted && cursor.offset == len {
+                out.replacements.insert(agent.agent.clone());
+            }
+            let incomplete = interrupted || cursor.omitted;
+            if incomplete {
+                out.incomplete.insert(agent.agent.clone());
+            }
+            if cursor.partial || incomplete {
+                out.partial.insert(agent.agent.clone());
+            }
+            if let Some(title) = &cursor.title {
+                out.titles.push((agent.agent.clone(), title.clone()));
+            }
+            if !cursor.total.by_model.is_empty() {
+                out.tokens.insert(agent.agent.clone(), cursor.total.clone());
+            }
+            if incomplete || !cursor.total.by_model.is_empty() {
+                out.sessions
+                    .insert(agent.agent.clone(), cursor.session_id.clone());
+            }
+        }
+        self.by_agent
+            .retain(|id, _| agents.iter().any(|a| &a.agent == id));
+        out
     }
-    let root = canonical;
-    let path = path.canonicalize().ok()?;
-    (path.parent()?.parent()? == root
-        && path.file_name()? == std::ffi::OsStr::new(&format!("{session}.jsonl"))
-        && path.is_file())
-    .then_some(path)
 }
 
-/// Read whatever was appended and fold it into the running total. Returns
-/// whether the file could be read at all — a false is "not measured", which
-/// is not the same as a total of zero.
-fn advance(cursor: &mut Cursor) -> bool {
-    let Ok(mut file) = std::fs::File::open(&cursor.path) else {
-        // Claude creates the transcript at session start, so this means the
-        // path is wrong, not that nothing was spent.
-        return false;
-    };
-    let Ok(len) = file.metadata().map(|m| m.len()) else {
-        return false;
-    };
-    if len < cursor.offset {
-        // A transcript is append-only, so a shrink means a different file
-        // now sits at that path (a `/clear`, a compaction rewrite).
-        cursor.offset = 0;
-        cursor.total = TokenUsage::default();
-        cursor.counted_messages = HashSet::new();
+fn anchor(bytes: &[u8]) -> (usize, u64) {
+    use std::hash::{Hash, Hasher};
+    let tail = &bytes[bytes.len().saturating_sub(4096)..];
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    tail.hash(&mut hasher);
+    (tail.len(), hasher.finish())
+}
+
+fn advance(cursor: &mut Cursor, path: &Path, reader: &Reader) -> std::io::Result<Option<u64>> {
+    let mut file = std::fs::File::open(path)?;
+    let meta = file.metadata()?;
+    let len = meta.len();
+    let modified = meta.modified().ok();
+    let mut restart = len < cursor.offset || len == cursor.offset && modified != cursor.modified;
+    if let Some((size, hash)) = cursor.anchor.filter(|_| !restart) {
+        file.seek(SeekFrom::Start(cursor.offset - size as u64))?;
+        let mut previous = vec![0; size];
+        file.read_exact(&mut previous)?;
+        restart = anchor(&previous) != (size, hash);
     }
-    if len == cursor.offset {
-        return true;
+    if !restart && len == cursor.offset && modified.is_some() {
+        return Ok(Some(len));
     }
-    if file.seek(SeekFrom::Start(cursor.offset)).is_err() {
-        return false;
+    if restart || matches!(reader, Reader::Snapshot(_)) {
+        *cursor = Cursor {
+            session_id: std::mem::take(&mut cursor.session_id),
+            path: std::mem::take(&mut cursor.path),
+            home: std::mem::take(&mut cursor.home),
+            kind: cursor.kind,
+            ..Default::default()
+        };
+    }
+    file.seek(SeekFrom::Start(cursor.offset))?;
+    const LIMIT: u64 = 128 * 1024 * 1024;
+    if len - cursor.offset > LIMIT {
+        return Ok(None);
     }
     let mut chunk = Vec::new();
-    if file.read_to_end(&mut chunk).is_err() {
-        return false;
+    file.take(len - cursor.offset).read_to_end(&mut chunk)?;
+    let consumed = match reader {
+        Reader::Lines(parse) => tally(cursor, &chunk, *parse),
+        Reader::Snapshot(parse) => {
+            if !parse(cursor, &chunk) {
+                return Ok(None);
+            }
+            chunk.len()
+        }
+    };
+    if consumed > 0 {
+        cursor.anchor = Some(anchor(&chunk[..consumed]));
+        cursor.offset += consumed as u64;
     }
-    let consumed = tally(cursor, &chunk);
-    cursor.offset += consumed as u64;
-    true
+    cursor.modified = modified;
+    Ok(Some(len))
 }
 
-fn tally(cursor: &mut Cursor, chunk: &[u8]) -> usize {
+fn tally(cursor: &mut Cursor, chunk: &[u8], parse: fn(&mut Cursor, &[u8])) -> usize {
     let Some(last) = chunk.iter().rposition(|b| *b == b'\n') else {
         return 0;
     };
-    let consumed = last + 1;
-    for line in chunk[..consumed].split(|b| *b == b'\n') {
-        // A malformed line is skipped, not fatal: the fail-soft posture the
-        // other transcript reader already takes.
-        let Ok(entry) = serde_json::from_slice::<Entry>(line) else {
-            continue;
-        };
-        if entry.r#type == "custom-title" {
-            if let Some(t) = entry.custom_title.filter(|t| !t.trim().is_empty()) {
-                cursor.title = Some(t);
-            }
-            continue;
-        }
-        let Some(Measurement { id, model, usage }) = entry.measurement() else {
-            continue;
-        };
-        let Some(tokens) = usage.into_tokens() else {
-            continue;
-        };
-        if let Some(id) = id {
-            if tokens != ModelTokens::default() && !cursor.counted_messages.insert(id) {
-                continue;
-            }
-        }
-        cursor.total.add(&model, &tokens);
+    for line in chunk[..last].split(|b| *b == b'\n') {
+        parse(cursor, line);
     }
-    consumed
+    last + 1
 }
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Entry {
-    timestamp: Option<String>,
-    session_id: Option<String>,
-    agent_id: Option<String>,
-    is_sidechain: Option<bool>,
-    #[serde(default)]
-    r#type: String,
-    message: Option<Message>,
-    custom_title: Option<String>,
-}
-
-struct Measurement {
-    id: Option<Box<str>>,
-    model: String,
-    usage: Usage,
-}
-
-impl Entry {
-    fn measurement(self) -> Option<Measurement> {
-        if self.r#type != "assistant" {
-            return None;
-        }
-        let message = self.message?;
-        let model = message.model.filter(|m| m != "<synthetic>")?;
-        Some(Measurement {
-            id: message.id.filter(|id| !id.trim().is_empty()),
-            model,
-            usage: message.usage?,
-        })
-    }
-}
-
-#[derive(Deserialize)]
-struct Message {
-    id: Option<Box<str>>,
-    model: Option<String>,
-    usage: Option<Usage>,
-}
-
-fn present_count<'de, D: serde::Deserializer<'de>>(field: D) -> Result<Option<u64>, D::Error> {
-    u64::deserialize(field).map(Some)
-}
-
-#[derive(Deserialize)]
-struct Usage {
-    #[serde(default, deserialize_with = "present_count")]
-    input_tokens: Option<u64>,
-    #[serde(default, deserialize_with = "present_count")]
-    output_tokens: Option<u64>,
-    #[serde(default, deserialize_with = "present_count")]
-    cache_read_input_tokens: Option<u64>,
-    /// Present on older lines only, and superseded by `cache_creation`
-    /// when both are there — the two report the same total.
-    #[serde(default, deserialize_with = "present_count")]
-    cache_creation_input_tokens: Option<u64>,
-    cache_creation: Option<CacheCreation>,
-    output_tokens_details: Option<OutputDetails>,
-}
-
-#[derive(Deserialize)]
-struct CacheCreation {
-    #[serde(default, deserialize_with = "present_count")]
-    ephemeral_5m_input_tokens: Option<u64>,
-    #[serde(default, deserialize_with = "present_count")]
-    ephemeral_1h_input_tokens: Option<u64>,
-}
-
-#[derive(Deserialize)]
-struct OutputDetails {
-    thinking_tokens: Option<u64>,
-}
-
-impl Usage {
-    fn buckets(self) -> UsageBuckets {
-        let (cache_write_5m, cache_write_1h) = match self.cache_creation {
-            Some(c) => (c.ephemeral_5m_input_tokens, c.ephemeral_1h_input_tokens),
-            None => (self.cache_creation_input_tokens, None),
-        };
-        UsageBuckets {
-            input: self.input_tokens,
-            output: self.output_tokens,
-            cache_read: self.cache_read_input_tokens,
-            cache_write_5m,
-            cache_write_1h,
-            reasoning: self.output_tokens_details.and_then(|d| d.thinking_tokens),
-        }
-    }
-
-    fn into_tokens(self) -> Option<ModelTokens> {
-        let legacy = self.cache_creation.is_none();
-        let b = self.buckets();
-        let counts = [
-            b.input,
-            b.output,
-            b.cache_read,
-            b.cache_write_5m,
-            if legacy { Some(0) } else { b.cache_write_1h },
-        ];
-        if counts.contains(&None) && counts.iter().flatten().all(|&count| count == 0) {
-            return None;
-        }
-        Some(ModelTokens {
-            model: String::new(),
-            input: b.input.unwrap_or_default(),
-            output: b.output.unwrap_or_default(),
-            cache_read: b.cache_read.unwrap_or_default(),
-            cache_write_5m: b.cache_write_5m.unwrap_or_default(),
-            cache_write_1h: b.cache_write_1h.unwrap_or_default(),
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -431,7 +338,7 @@ mod tests {
         chunk.push_str(&assistant("claude-opus-5", 500, 500, LEGACY)[..20]);
 
         let mut cursor = Cursor::default();
-        let consumed = tally(&mut cursor, chunk.as_bytes());
+        let consumed = tally(&mut cursor, chunk.as_bytes(), meters::claude);
         let usage = cursor.total;
         assert_eq!(consumed, complete, "a partial line must not be consumed");
         assert_eq!(usage.by_model.len(), 1, "synthetic and user lines counted");
@@ -451,12 +358,14 @@ mod tests {
         let consumed = tally(
             &mut cursor,
             assistant("claude-opus-5", 1, 1, LEGACY).as_bytes(),
+            meters::claude,
         );
         assert_eq!(consumed, 0);
         assert!(cursor.total.by_model.is_empty());
     }
 
     fn write(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut f = std::fs::File::create(path).unwrap();
         f.write_all(text.as_bytes()).unwrap();
     }
@@ -466,9 +375,10 @@ mod tests {
             agent: AgentId("a1".into()),
             kind: AgentKind::Claude,
             cwd: PathBuf::from("/nowhere"),
+            profile: None,
+            home: path.ancestors().nth(3).unwrap().to_owned(),
             session_id: Some(session_id.into()),
             hinted: Some(path.to_path_buf()),
-            projects: path.parent().and_then(Path::parent).map(Path::to_owned),
         }
     }
 
@@ -481,7 +391,7 @@ mod tests {
     #[test]
     fn only_the_first_positive_usage_counts_across_sweeps_and_on_replay() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("session.jsonl");
+        let path = dir.path().join("projects/p").join("session.jsonl");
         let agents = [agent_at(&path, "session")];
         let agent = &agents[0].agent;
         let mut tailer = UsageTailer::default();
@@ -490,7 +400,7 @@ mod tests {
         let other = message("b", 10);
         let mut text = format!("{zero}\n");
         write(&path, &text);
-        assert!(tailer.sweep(&agents).tokens[agent].by_model.is_empty());
+        assert!(tailer.sweep(&agents).tokens.is_empty());
 
         text.push_str(&format!("{first}\n{first}\n{zero}\n"));
         write(&path, &text);
@@ -523,7 +433,7 @@ mod tests {
         seed_worktree(&daemon, "p", "w", "/tmp/p", true);
         seed_agent(&daemon, "a1", "w", Some("session"));
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("session.jsonl");
+        let path = dir.path().join("projects/p/session.jsonl");
         let agents = [agent_at(&path, "session")];
         let mut tailer = UsageTailer::default();
         let rows = [
@@ -561,7 +471,7 @@ mod tests {
     fn sweeps_are_incremental_and_reset_on_a_new_conversation() {
         let dir = tempfile::tempdir().unwrap();
         let sid = "11111111-1111-1111-1111-111111111111";
-        let path = dir.path().join(format!("{sid}.jsonl"));
+        let path = dir.path().join("projects/p").join(format!("{sid}.jsonl"));
         let first_row = message("a", 10);
         write(&path, &format!("{first_row}\n{first_row}\n"));
 
@@ -600,7 +510,7 @@ mod tests {
 
         // Resumed: a new session id is a new conversation, from zero.
         let sid2 = "22222222-2222-2222-2222-222222222222";
-        let path2 = dir.path().join(format!("{sid2}.jsonl"));
+        let path2 = dir.path().join("projects/p").join(format!("{sid2}.jsonl"));
         write(&path2, &format!("{}\n", message("a", 1)));
         let fourth = tailer.sweep(&[agent_at(&path2, sid2)]);
         assert_eq!(
@@ -615,16 +525,11 @@ mod tests {
     fn unmeasurable_agents_are_absent_rather_than_zero() {
         let dir = tempfile::tempdir().unwrap();
         let sid = "33333333-3333-3333-3333-333333333333";
-        let empty = dir.path().join(format!("{sid}.jsonl"));
+        let empty = dir.path().join("projects/p").join(format!("{sid}.jsonl"));
         write(&empty, "");
 
         let mut tailer = UsageTailer::default();
-        let measured = tailer.sweep(&[agent_at(&empty, sid)]);
-        assert_eq!(
-            measured.tokens[&AgentId("a1".into())],
-            TokenUsage::default(),
-            "a started conversation with no turn is measured, and spent nothing"
-        );
+        assert!(tailer.sweep(&[agent_at(&empty, sid)]).tokens.is_empty());
 
         let no_session = AgentTranscript {
             session_id: None,
@@ -646,7 +551,7 @@ mod tests {
     fn reports_the_latest_title_the_transcript_holds() {
         let dir = tempfile::tempdir().unwrap();
         let sid = "44444444-4444-4444-4444-444444444444";
-        let path = dir.path().join(format!("{sid}.jsonl"));
+        let path = dir.path().join("projects/p").join(format!("{sid}.jsonl"));
         let titled = |t: &str| format!(r#"{{"type":"custom-title","customTitle":"{t}"}}"#);
         let a1 = AgentId("a1".into());
         let mut log = String::new();
@@ -677,3 +582,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod native_tests;

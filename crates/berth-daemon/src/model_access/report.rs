@@ -34,6 +34,11 @@ pub(super) fn pending(store: &Store) -> Result<Vec<Pending>> {
                 u.cache_read, u.cache_write_5m, u.cache_write_1h, u.updated_at
          FROM agent_usage u JOIN agent_model_access m ON m.agent_id = u.agent_id
          WHERE u.lease IS NOT NULL
+           AND NOT EXISTS (
+               SELECT 1 FROM agent_usage other
+               WHERE other.agent_id = u.agent_id AND other.session = u.session
+                 AND (other.partial OR NOT other.total_known OR other.model = 'unknown')
+           )
            AND (u.reported_at IS NULL OR u.reported_at < u.updated_at)
          ORDER BY u.agent_id, u.session, u.lease, u.model",
     )?;
@@ -185,5 +190,35 @@ mod tests {
 
         mark(&daemon.store, &found[0]).unwrap();
         assert!(pending(&daemon.store).unwrap().is_empty());
+    }
+
+    #[test]
+    fn usage_batches_exclude_partial_sessions_until_a_complete_measurement() {
+        use crate::usage::Sweep;
+        use berth_core::{AgentId, TokenUsage};
+
+        let daemon = test_daemon();
+        seed_projects(&daemon, &["p"]);
+        seed_worktree(&daemon, "p", "w", "/tmp/p", true);
+        seed_agent(&daemon, "team", "w", Some("s1"));
+        daemon.store.conn().execute(
+            "INSERT INTO agent_model_access (agent_id, hub_key, account) VALUES ('team', 'hub-team', 'gw')", []
+        ).unwrap();
+        usage(&daemon.store, "team", Some("lease-1"));
+        let agent = AgentId("team".into());
+        let mut sweep = Sweep::default();
+        sweep.sessions.insert(agent.clone(), "s1".into());
+        sweep.tokens.insert(
+            agent.clone(),
+            TokenUsage {
+                by_model: pending(&daemon.store).unwrap().remove(0).by_model,
+            },
+        );
+        sweep.partial.insert(agent);
+        crate::usage_store::record(&daemon.store, &sweep).unwrap();
+        assert!(pending(&daemon.store).unwrap().is_empty());
+        sweep.partial.clear();
+        crate::usage_store::record(&daemon.store, &sweep).unwrap();
+        assert_eq!(pending(&daemon.store).unwrap().len(), 1);
     }
 }

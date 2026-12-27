@@ -146,6 +146,7 @@ pub static DEFAULT_CATALOG: CatalogProfile = CatalogProfile {
 };
 
 pub struct Profile {
+    pub(crate) meter: Option<&'static crate::usage::Meter>,
     pub terminal: Option<Terminal>,
     pub history: Option<History>,
     pub limits: Option<Limits>,
