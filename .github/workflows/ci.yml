@@ -13,8 +13,8 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Releases publish Windows builds only, so clippy and the tests run on Windows only. The unix
-# code still compiles on macOS and Linux machines, but nothing in CI lints or tests it.
+# Windows runs the workspace checks below. usage-unix.yml also tests usage and
+# factory accounting on Linux and macOS when those files change.
 jobs:
   # scripts/ci-fast.mjs runs this job's `- run:` lines in the pre-push hook, so a
   # step's settings go in keys below its run line.
