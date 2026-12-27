@@ -102,6 +102,19 @@ pub(crate) fn settle(
         (None, Some(_)) => None,
     };
     if let Some(error) = failure {
+        if let Some(key) = &role.task {
+            work_items::note(
+                db,
+                key,
+                work_items::ROLE_FAILED,
+                Some(&fed.run),
+                json!({
+                    "role": role.role, "stage": role.stage, "work": done.id,
+                    "agent": done.agent, "machine": fed.machine_name,
+                    "outcome": if done.error.is_some() { "failed" } else { "missing" },
+                }),
+            )?;
+        }
         if attempts(db, &fed.run, &fed.step)? < MAX_ATTEMPTS {
             return Ok(Settled::Retry(error));
         }
@@ -110,16 +123,7 @@ pub(crate) fn settle(
     }
     let report = done.report.clone().unwrap_or(Value::Null);
     if let Some(key) = &role.task {
-        let agent = done.agent.as_deref().unwrap_or_default();
-        work_items::reported(
-            db,
-            key,
-            &fed.run,
-            role,
-            (agent, &fed.machine_name),
-            &report,
-            done.spent.as_ref(),
-        )?;
+        work_items::reported(db, key, &fed.run, role, &fed.machine_name, &report, done)?;
     }
     Ok(Settled::Feed(InputKind::StepDone {
         step,

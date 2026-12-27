@@ -26,6 +26,7 @@ const RUN_REFUSED: &str = "run_refused";
 const RUN_STOPPED: &str = "run_stopped";
 const RUN_FAILED: &str = "run_failed";
 const REPORTED: &str = "reported";
+pub(crate) const ROLE_FAILED: &str = "role_failed";
 const DECISION: &str = "decision";
 const PARENT: &str = "parent";
 const CHILDREN: &str = "children";
@@ -285,10 +286,11 @@ pub(crate) fn reported(
     key: &str,
     run: &str,
     role: &RoleRun,
-    (agent, machine): (&str, &str),
+    machine: &str,
     report: &Value,
-    spent: Option<&crate::machine_work::Spent>,
+    done: &crate::machine_work::WorkDone,
 ) -> Result<()> {
+    let spent = done.spent.as_ref();
     let tokens = spent.and_then(|s| s.tokens.as_ref());
     append(
         db,
@@ -301,7 +303,8 @@ pub(crate) fn reported(
             detail: json!({
                 "role": role.role,
                 "stage": role.stage,
-                "agent": agent,
+                "agent": done.agent.as_deref().unwrap_or_default(),
+                "work": done.id,
                 "machine": machine,
                 "status": report["status"],
                 "summary": report["summary"],

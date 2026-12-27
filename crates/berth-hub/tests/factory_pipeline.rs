@@ -943,6 +943,9 @@ async fn factory_counts_subagents_with_and_without_reports() {
             };
             let reply = f.ann.role_signal(&signal).await.unwrap();
             assert_eq!(reply["followed"], true);
+            if phase == RolePhase::Ended {
+                assert!(f.ann.role_signal(&signal).await.unwrap()["moved"].is_null());
+            }
         }
         let item = f.ann.work_item(&key).await.unwrap();
         assert_eq!(
@@ -962,10 +965,117 @@ async fn factory_counts_subagents_with_and_without_reports() {
     .unwrap();
     let counts: (i64, i64, i64) = db
         .query_row(
-            "SELECT COUNT(*),COUNT(status),COUNT(tokens) FROM role_runs WHERE role='jig:triage'",
-            [],
+            "SELECT COUNT(*),COUNT(r.status),COUNT(tokens) FROM role_runs r
+             JOIN rule_runs u ON u.id = r.run AND u.work_item = r.key
+             WHERE r.role='jig:triage' AND stage_state='triage' AND stage IS NULL
+               AND parent_agent = 'synthetic-' || substr(r.key,-1) AND agent IS NULL
+               AND machine_id=?1 AND machine='ann-box' AND duration_ms IS NULL AND attempt=1
+               AND outcome = CASE WHEN r.key = ?2 THEN 'reported' ELSE 'missing' END",
+            [MACHINE, KEY],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .unwrap();
     assert_eq!(counts, (2, 1, 0));
+}
+
+#[tokio::test]
+async fn factory_deduplicates_an_owned_child_across_retries_and_restart() {
+    use berth_hub::{RolePhase, RoleSignal};
+    let dir = tempfile::tempdir().unwrap();
+    let source = blueprint::read(include_str!("fixtures/first-path.blueprint.json"), None).unwrap();
+    let mut runner = blueprint::Runner::new("berth");
+    runner.session = Some(blueprint::SessionMode::Single);
+    let rules = source
+        .compile(&runner)
+        .unwrap()
+        .iter()
+        .map(|r| json!(r))
+        .collect();
+    let mut f = Factory::with_rules(dir.path(), rules).await;
+    let payload = json!({"workspace":"default","issue":{"key":KEY}});
+    f.ann
+        .rule_inbound(&event("tracker.issue_taken", 1, payload))
+        .await
+        .unwrap();
+    let work = f.next().await.id;
+    let signal = |phase, report| RoleSignal {
+        work: work.clone(),
+        role: "jig:triage".to_owned(),
+        phase,
+        report,
+    };
+    let start = signal(RolePhase::Started, None);
+    let invalid = signal(
+        RolePhase::Ended,
+        Some(json!({"status":"private","summary":"private"})),
+    );
+    let valid = signal(RolePhase::Ended, Some(report(json!({"exit":"spec"}))));
+    let url = format!("http://{}", f.hub.addr);
+    let (id, token) = HubClient::pair(&url, "guest").await.unwrap();
+    HubClient::new(&url, "admin-secret")
+        .unwrap()
+        .admin_change(&AdminChange::SetRole {
+            member: id,
+            role: "guest".into(),
+        })
+        .await
+        .unwrap();
+    let guest = HubClient::new(&url, &token).unwrap();
+    assert!(guest.factory().await.is_err());
+    assert_eq!(guest.role_signal(&valid).await.unwrap()["followed"], false);
+    let unknown = RoleSignal {
+        role: "unknown".into(),
+        ..valid.clone()
+    };
+    assert_eq!(
+        f.ann.role_signal(&unknown).await.unwrap()["followed"],
+        false
+    );
+    assert!(f.ann.factory().await.unwrap().roles.is_empty());
+    let first = "a".repeat(32);
+    let second = "b".repeat(32);
+    for event in [&start, &invalid] {
+        f.ann.subagent_signal(event, Some(&first)).await.unwrap();
+    }
+    let missing = signal(RolePhase::Ended, None);
+    for event in [&start, &missing, &valid] {
+        f.ann.subagent_signal(event, Some(&second)).await.unwrap();
+    }
+    f.ann
+        .machine_work_done(&WorkDone {
+            id: work.clone(),
+            agent: Some("parent".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    f.restart().await;
+    for (event, child) in [
+        (&start, &first),
+        (&invalid, &first),
+        (&valid, &second),
+        (&missing, &second),
+    ] {
+        f.ann.subagent_signal(event, Some(child)).await.unwrap();
+    }
+    let item = f.ann.work_item(KEY).await.unwrap();
+    assert_eq!(item.item.state, "spec");
+    assert!(!json!(item.log).to_string().contains("private"));
+    let view = f.ann.factory().await.unwrap();
+    assert_eq!(view.roles[0].runs, 2);
+    let db = rusqlite::Connection::open_with_flags(
+        dir.path().join("hub.factory.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let count: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM role_runs WHERE parent_agent='parent' AND work=?1 AND
+         ((attempt=1 AND subagent=?2 AND outcome='invalid' AND status IS NULL)
+          OR (attempt=2 AND subagent=?3 AND outcome='reported' AND status='done'))",
+            [&work, &first, &second],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 2);
 }

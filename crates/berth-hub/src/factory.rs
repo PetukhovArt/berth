@@ -94,7 +94,7 @@ pub struct FactoryView {
     pub outliers: Vec<Outlier>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 struct RoleSample {
     key: String,
     run: String,
@@ -106,6 +106,13 @@ struct RoleSample {
     machine: Option<String>,
     duration_ms: Option<i64>,
     tokens: Option<u64>,
+    outcome: String,
+    stage_state: Option<String>,
+    work: Option<String>,
+    machine_id: Option<String>,
+    parent_agent: Option<String>,
+    subagent: Option<String>,
+    attempt: i64,
 }
 
 pub(crate) fn total_tokens(usage: &TokenUsage) -> u64 {
@@ -116,9 +123,28 @@ pub(crate) fn total_tokens(usage: &TokenUsage) -> u64 {
         .sum()
 }
 
+pub(crate) fn report_status(report: &Value) -> Option<&str> {
+    report["status"]
+        .as_str()
+        .filter(|s| matches!(*s, "done" | "issues" | "question" | "blocked"))
+}
+
 fn samples(db: &Connection) -> Result<Vec<RoleSample>> {
     let mut st = db.prepare(
-        "SELECT key, run, at, detail FROM work_item_log WHERE kind = 'reported' ORDER BY at, key, n",
+        "WITH events AS MATERIALIZED (
+            SELECT key, run, n, at, detail, kind, json_extract(detail,'$.work') AS work,
+                   json_extract(detail,'$.replaces') AS replaces
+            FROM work_item_log WHERE kind IN ('reported','role_ended','role_failed')
+         )
+         SELECT e.key, e.run, e.at, e.detail, e.kind, w.machine,
+                CASE WHEN e.kind = 'role_ended' THEN json_extract(w.result,'$.agent') END,
+                ROW_NUMBER() OVER (
+                  PARTITION BY e.key, e.run, json_extract(e.detail,'$.role'),
+                    json_extract(e.detail,'$.stage'), json_extract(e.detail,'$.stage_state')
+                  ORDER BY COALESCE(e.replaces,e.n))
+         FROM events e LEFT JOIN machine_work w ON w.id = e.work AND w.run = e.run
+         LEFT JOIN events later ON later.key = e.key AND later.replaces = e.n
+         WHERE later.n IS NULL ORDER BY e.at, e.key, e.n",
     )?;
     let rows = st
         .query_map([], |r| {
@@ -127,27 +153,48 @@ fn samples(db: &Connection) -> Result<Vec<RoleSample>> {
                 r.get::<_, Option<String>>(1)?,
                 r.get::<_, i64>(2)?,
                 r.get::<_, Option<String>>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, Option<String>>(6)?,
+                r.get::<_, i64>(7)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let text = |d: &Value, k: &str| d[k].as_str().map(str::to_owned);
     Ok(rows
         .into_iter()
-        .filter_map(|(key, run, at, detail)| {
-            let d: Value = serde_json::from_str(&detail?).ok()?;
-            Some(RoleSample {
-                key,
-                run: run.unwrap_or_default(),
-                at,
-                role: text(&d, "role")?,
-                stage: text(&d, "stage"),
-                status: text(&d, "status"),
-                agent: text(&d, "agent").filter(|a| !a.is_empty()),
-                machine: text(&d, "machine"),
-                duration_ms: d["duration_ms"].as_i64(),
-                tokens: d["tokens"].as_u64(),
-            })
-        })
+        .filter_map(
+            |(key, run, at, detail, kind, machine_id, parent_agent, attempt)| {
+                let d: Value = serde_json::from_str(&detail?).ok()?;
+                let status = report_status(&d).map(str::to_owned);
+                let outcome = match (kind.as_str(), d["outcome"].as_str()) {
+                    (_, Some("failed")) => "failed",
+                    (_, Some("missing")) => "missing",
+                    _ if status.is_some() => "reported",
+                    (crate::role_follow::ROLE_ENDED, None) if d["status"].is_null() => "unknown",
+                    _ => "invalid",
+                };
+                Some(RoleSample {
+                    key,
+                    run: run.unwrap_or_default(),
+                    at,
+                    role: text(&d, "role")?,
+                    stage: text(&d, "stage"),
+                    status,
+                    outcome: outcome.to_owned(),
+                    stage_state: text(&d, "stage_state"),
+                    work: text(&d, "work"),
+                    subagent: text(&d, "subagent"),
+                    parent_agent,
+                    machine_id,
+                    attempt,
+                    agent: text(&d, "agent").filter(|a| !a.is_empty()),
+                    machine: text(&d, "machine"),
+                    duration_ms: d["duration_ms"].as_i64(),
+                    tokens: d["tokens"].as_u64(),
+                })
+            },
+        )
         .collect())
 }
 
@@ -269,7 +316,7 @@ fn progress(db: &Connection, items: &mut [FactoryItem]) -> Result<()> {
               AND json_extract(v.ast, '$.trigger.source.blueprint.revision') IS NOT NULL
             ORDER BY l.n DESC LIMIT 1),
            (SELECT CASE WHEN l.kind != 'moved' THEN l.detail END FROM work_item_log l
-            WHERE l.key = w.key AND (l.kind IN ('reported', 'role_ended')
+            WHERE l.key = w.key AND (l.kind IN ('reported', 'role_ended', 'role_failed')
               OR (l.kind = 'moved' AND l.from_state = 'closed'))
             ORDER BY l.n DESC LIMIT 1)
          FROM work_items w",
@@ -415,7 +462,9 @@ const COPY_TABLES: &str = "
       from_state TEXT, to_state TEXT, run TEXT, detail TEXT, PRIMARY KEY (key, n));
     CREATE TABLE role_runs (
       key TEXT NOT NULL, run TEXT NOT NULL, at INTEGER NOT NULL, role TEXT NOT NULL, stage TEXT,
-      status TEXT, agent TEXT, machine TEXT, duration_ms INTEGER, tokens INTEGER);
+      status TEXT, agent TEXT, machine TEXT, duration_ms INTEGER, tokens INTEGER,
+      outcome TEXT, stage_state TEXT, work TEXT, machine_id TEXT, parent_agent TEXT,
+      subagent TEXT, attempt INTEGER);
     CREATE TABLE rule_runs (
       id TEXT PRIMARY KEY, rule TEXT NOT NULL, status TEXT NOT NULL, state TEXT NOT NULL,
       reason TEXT, work_item TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);";
@@ -453,7 +502,7 @@ fn write_copy(path: &Path, copy: &DashboardCopy) -> Result<()> {
     }
     for s in &copy.samples {
         tx.execute(
-            "INSERT INTO role_runs VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            "INSERT INTO role_runs VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![
                 s.key,
                 s.run,
@@ -464,7 +513,8 @@ fn write_copy(path: &Path, copy: &DashboardCopy) -> Result<()> {
                 s.agent,
                 s.machine,
                 s.duration_ms,
-                s.tokens.map(|t| t as i64)
+                s.tokens.map(|t| t as i64),
+                s.outcome, s.stage_state, s.work, s.machine_id, s.parent_agent, s.subagent, s.attempt
             ],
         )?;
     }
@@ -548,6 +598,7 @@ mod tests {
             machine: None,
             duration_ms: Some(duration_ms),
             tokens: Some(tokens),
+            ..Default::default()
         }
     }
 

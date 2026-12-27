@@ -707,17 +707,35 @@ async fn factory_counts_retries_once_per_receipt() {
     let first = next_work(&ann, &[]).await;
     done(&ann, &first, None).await;
     done(&ann, &first, None).await;
-    let second = next_work(&ann, &[first.id]).await;
+    let second = next_work(&ann, std::slice::from_ref(&first.id)).await;
+    let failure = WorkDone {
+        id: second.id.clone(),
+        error: Some("private error".into()),
+        ..Default::default()
+    };
+    ann.machine_work_done(&failure).await.unwrap();
+    ann.machine_work_done(&failure).await.unwrap();
+    let third = next_work(&ann, &[first.id, second.id]).await;
     for _ in 0..2 {
         done(
             &ann,
-            &second,
+            &third,
             Some(json!({"status":"done","exit":"implement"})),
         )
         .await;
     }
     let view = ann.factory().await.unwrap();
-    assert_eq!(view.roles[0].runs, 2);
+    assert_eq!(view.roles[0].runs, 3);
+    let item = ann.work_item("R-1").await.unwrap();
+    let failures = item
+        .log
+        .iter()
+        .filter(|e| e.kind == "role_failed")
+        .collect::<Vec<_>>();
+    assert_eq!(failures.len(), 2);
+    assert_eq!(failures[0].detail["outcome"], "missing");
+    assert_eq!(failures[1].detail["outcome"], "failed");
+    assert!(!failures[1].detail.to_string().contains("private"));
     assert_eq!(view.roles[0].median_tokens, None);
     assert_eq!(view.items[0].item.state, "review");
 }
