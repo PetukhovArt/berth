@@ -111,6 +111,25 @@ fn agy_steps_keep_read_cache_separate_and_ignore_content() {
 }
 
 #[test]
+fn agy_damaged_planner_counts_make_only_completed_responses_incomplete() {
+    let d = tempfile::tempdir().unwrap();
+    let a = source(d.path(), AgentKind::Antigravity);
+    let valid = r#"{"type":"PLANNER_RESPONSE","step_index":1,"status":"DONE","model":"a","input_tokens":2,"cache_read_tokens":8,"output_tokens":3}"#;
+    let invalid = r#"{"type":"PLANNER_RESPONSE","step_index":2,"status":"DONE","model":"a","input_tokens":"2","cache_read_tokens":8,"output_tokens":3}"#;
+    for (line, damaged) in [
+        (invalid.replace("PLANNER_RESPONSE", "USER_INPUT"), false),
+        (invalid.replace("DONE", "PENDING"), false),
+        (invalid.to_owned(), true),
+    ] {
+        save(d.path(), AGY_LOG, &format!("{valid}\n{line}\n"));
+        let sweep = UsageTailer::default().sweep(std::slice::from_ref(&a));
+        assert_eq!(sweep.tokens[&a.agent].by_model[0].input, 2);
+        assert_eq!(sweep.incomplete.contains(&a.agent), damaged);
+        assert_eq!(sweep.partial.contains(&a.agent), damaged);
+    }
+}
+
+#[test]
 fn grok_counts_turns_once_and_replaces_the_snapshot() {
     let d = tempfile::tempdir().unwrap();
     let a = source(d.path(), AgentKind::Grok);

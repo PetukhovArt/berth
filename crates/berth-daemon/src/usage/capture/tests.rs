@@ -96,6 +96,53 @@ fn claude_capture_distinguishes_unknown_model_and_partial_cache() {
     });
 }
 
+fn capture_batch(source: &Source, name: &str, lines: &[serde_json::Value]) -> UsageBatch {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(
+        &path,
+        lines.iter().map(|l| format!("{l}\n")).collect::<String>(),
+    )
+    .unwrap();
+    let input = AgentTranscript {
+        agent: source.latest.agent.clone(),
+        kind: source.latest.agent_kind,
+        home: dir.path().into(),
+        profile: None,
+        session_id: Some("session".into()),
+        hinted: Some(path),
+        cwd: dir.path().into(),
+    };
+    let meter = agent::of(input.kind).meter.unwrap();
+    (meter.capture)(source, &input, meter).unwrap();
+    let payload: String = source
+        .store
+        .conn()
+        .query_row("SELECT payload FROM usage_outbox", [], |r| r.get(0))
+        .unwrap();
+    serde_json::from_str(&payload).unwrap()
+}
+
+#[test]
+fn agy_capture_only_requires_counts_on_completed_responses() {
+    for (kind, damaged) in [("USER_INPUT", false), ("PLANNER_RESPONSE", true)] {
+        with_source(AgentKind::Antigravity, |source, stamp| {
+            let rows = [
+                json!({"type":"PLANNER_RESPONSE","created_at":stamp,"step_index":1,"model":"model","input_tokens":2,"output_tokens":3,"cache_read_tokens":8}),
+                json!({"type":kind,"created_at":stamp,"status":"DONE","step_index":2,"input_tokens":"2","output_tokens":3,"cache_read_tokens":8}),
+            ];
+            let batch = capture_batch(
+                &source,
+                "brain/session/.system_generated/logs/transcript_full.jsonl",
+                &rows,
+            );
+            assert_eq!(batch.events.len(), 1);
+            assert_eq!(source.resume(None).unwrap().partial, damaged);
+        });
+    }
+}
+
 #[test]
 fn codex_capture_rejects_contradictory_baselines() {
     for (pairs, expected, partial) in [
@@ -109,8 +156,6 @@ fn codex_capture_rejects_contradictory_baselines() {
         (vec![(0, 0), (10, 10), (10, 10)], vec![(10, false)], false),
     ] {
         with_source(AgentKind::Codex, |source, stamp| {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("sessions/rollout-test-session.jsonl");
             let mut lines = vec![
                 json!({"type":"session_meta","timestamp":stamp,"payload":{"id":"session"}}),
                 json!({"type":"turn_context","payload":{"model":"model"}}),
@@ -119,29 +164,7 @@ fn codex_capture_rejects_contradictory_baselines() {
             for &(total, last) in &pairs {
                 lines.push(json!({"type":"event_msg","timestamp":stamp,"payload":{"type":"token_count","info":{"total_token_usage":count(total),"last_token_usage":count(last)}}}));
             }
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(
-                &path,
-                lines.iter().map(|l| format!("{l}\n")).collect::<String>(),
-            )
-            .unwrap();
-            let input = AgentTranscript {
-                agent: source.latest.agent.clone(),
-                kind: AgentKind::Codex,
-                home: dir.path().into(),
-                profile: None,
-                session_id: Some("session".into()),
-                hinted: Some(path),
-                cwd: dir.path().into(),
-            };
-            let meter = agent::of(input.kind).meter.unwrap();
-            (meter.capture)(&source, &input, meter).unwrap();
-            let payload: String = source
-                .store
-                .conn()
-                .query_row("SELECT payload FROM usage_outbox", [], |r| r.get(0))
-                .unwrap();
-            let batch: UsageBatch = serde_json::from_str(&payload).unwrap();
+            let batch = capture_batch(&source, "sessions/rollout-test-session.jsonl", &lines);
             assert_eq!(
                 batch
                     .events
