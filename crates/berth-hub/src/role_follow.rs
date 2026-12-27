@@ -99,7 +99,8 @@ fn attempt(
                           OR m.to_state IS NOT json_extract(a.detail,'$.stage_state')))
          FROM attempts a
          WHERE child = ?5 OR ((?5 IS NULL OR child IS NULL) AND json_extract(detail,'$.ambiguous') IS NOT 1)
-         ORDER BY child = ?5 DESC, kind='role_started' DESC, json_extract(detail,'$.status') IS NULL DESC, n DESC",
+         ORDER BY child = ?5 DESC, kind='role_started' DESC,
+                  (?5 IS NOT NULL AND json_extract(detail,'$.status') IS NULL) DESC, n DESC",
     )?;
     let scope = params![
         followed.work_item,
@@ -164,8 +165,11 @@ fn resolve(
     let mut ambiguous = false;
     for other in rows {
         let other = other?;
-        if other.ended != last.ended || (other.ended && other.status.is_some()) {
+        if other.ended != last.ended {
             break;
+        }
+        if other.ended && other.status.is_some() {
+            continue;
         }
         if last.ended
             || subagent.is_some()
