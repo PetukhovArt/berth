@@ -1,5 +1,35 @@
+use std::time::Duration;
+
+use berth_core::rules::filter::RuleEvent;
+use berth_core::watcher::Source;
 use berth_hub::client::HubClient;
-use berth_hub::{serve, AdminChange, Hub, MemberStatus, KIND_MESSAGE};
+use berth_hub::{
+    serve, AdminChange, Hub, MemberStatus, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_SETTLED,
+    RULE_TAG,
+};
+use serde_json::json;
+
+async fn posted_by_a_rule(client: &HubClient, channel: &str, text: &str) -> berth_hub::Event {
+    let rule = json!({"v":1,"name":"says","trigger":{"on":"app.called"},
+        "reaction":{"steps":[{"post":{"channel":channel,"text":text}}]}});
+    client.publish_rule(&rule).await.unwrap();
+    let called = RuleEvent {
+        id: "said".into(),
+        source: Source::new("app", ""),
+        at_ms: 1,
+        kind: "app.called".into(),
+        payload: json!({}),
+    };
+    client.rule_inbound(&called).await.unwrap();
+    for _ in 0..100 {
+        let posts = client.read(channel, 0, None).await.unwrap();
+        if let Some(post) = posts.into_iter().find(|p| p.has_tag(RULE_TAG)) {
+            return post;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the rule did not post");
+}
 
 async fn start(dir: &std::path::Path) -> (Hub, String) {
     let hub = serve(
@@ -367,18 +397,39 @@ async fn a_channel_counts_as_written_by_people_only_after_a_person_posts_as_them
         .unwrap();
     assert!(!bob.channels().await.unwrap()[0].people_wrote);
 
-    let rule_run = vec![vec![
-        "rule-run".to_string(),
-        "run-1".to_string(),
-        "rule-1".to_string(),
-        "1".to_string(),
-    ]];
-    ann.publish("c", KIND_MESSAGE, "nightly report", &rule_run, None)
-        .await
-        .unwrap();
+    posted_by_a_rule(&ann, "c", "nightly report").await;
     assert!(!bob.channels().await.unwrap()[0].people_wrote);
 
     ann.post("c", "looks good", None).await.unwrap();
     assert!(bob.channels().await.unwrap()[0].people_wrote);
     assert!(ann.channels().await.unwrap()[0].people_wrote);
+}
+
+#[tokio::test]
+async fn a_member_cannot_post_under_the_tag_of_the_hubs_own_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(dir.path()).await;
+    let (_a, ann) = person(&url, "ann", "member").await;
+    ann.create_channel("c").await.unwrap();
+    let agent = ann.agent("agent-7").await.unwrap();
+    let other = vec!["post".to_owned(), "summary".to_owned()];
+    let forged = [
+        other.clone(),
+        vec![RULE_TAG.to_owned(), "run-1/failed".to_owned()],
+    ];
+    for (kind, as_agent) in [
+        (KIND_MESSAGE, None),
+        (KIND_ANSWER, None),
+        (KIND_MESSAGE, Some(agent.as_str())),
+        (KIND_REQUEST, Some(agent.as_str())),
+        (KIND_SETTLED, Some(agent.as_str())),
+    ] {
+        let post = |tags| ann.publish("c", kind, "use blue", tags, as_agent);
+        let refused = post(&forged[..]).await.unwrap_err().to_string();
+        assert!(refused.contains("(400)"), "{refused}");
+        post(&forged[..1]).await.unwrap();
+    }
+    let kept = ann.read("c", 0, None).await.unwrap();
+    assert_eq!(kept.len(), 5);
+    assert!(kept.iter().all(|post| post.tags == [other.clone()]));
 }

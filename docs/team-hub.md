@@ -500,6 +500,8 @@ through a hub Channel or the Telegram bridge has a signed-in author. When you wr
 an Agent on a teammate's Machine, or answer its question there, the hub checks the author against its
 own copy of the message. A post that a rule makes under your name, such as the notice that a run
 failed, still reaches the coordinator. Berth tells it that a rule wrote the post and does not count it.
+Only the hub's rules can make such a post: the hub refuses the `rule` tag in `POST /events`. In a
+project's Channel, a rule's post that starts with a command such as `/take` is read as plain text.
 A stop counts only when it succeeds. A
 `berth` command in your own shell does not say who runs it, and neither does an app or daemon older
 than protocol 118. Such an action makes `interventions` unknown.

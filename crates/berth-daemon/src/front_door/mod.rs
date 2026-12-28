@@ -158,6 +158,14 @@ fn writer(event: &Event) -> Writer {
     }
 }
 
+fn asked(event: &Event) -> Ask {
+    if event.has_tag(RULE_TAG) {
+        Ask::Talk
+    } else {
+        route::ask(&event.content)
+    }
+}
+
 fn is_plain(event: &Event) -> bool {
     event.kind == KIND_MESSAGE
         && !event.has_tag(MENTION_TAG)
@@ -210,15 +218,13 @@ impl Door<'_> {
     async fn handle(&self, event: &Event) -> Result<()> {
         match event.kind {
             KIND_ANSWER => self.answered(event).await,
-            KIND_MESSAGE if !event.has_tag(MENTION_TAG) => {
-                self.message(&event.content, writer(event)).await
-            }
+            KIND_MESSAGE if !event.has_tag(MENTION_TAG) => self.message(event).await,
             _ => Ok(()),
         }
     }
 
-    async fn message(&self, text: &str, by: Writer) -> Result<()> {
-        match route::ask(text) {
+    async fn message(&self, event: &Event) -> Result<()> {
+        match asked(event) {
             Ask::Help => self.note(route::HELP).await,
             Ask::Reset => {
                 self.reset_foreman()?;
@@ -227,7 +233,7 @@ impl Door<'_> {
             }
             Ask::Take(key) => self.take(&key).await,
             Ask::Issue(text) => self.draft(&text).await,
-            Ask::Talk => self.talk(text, by).await,
+            Ask::Talk => self.talk(&event.content, writer(event)).await,
         }
     }
 
@@ -595,4 +601,29 @@ async fn live_work_items() -> Vec<LiveItem> {
         }
     }
     live
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_owner_gives_the_front_door_commands() {
+        let written = |content: &str, tags: Vec<Vec<String>>| Event {
+            seq: 1,
+            kind: KIND_MESSAGE,
+            author: "ann".into(),
+            author_name: "ann".into(),
+            author_kind: "person".into(),
+            channel: "app".into(),
+            tags,
+            content: content.into(),
+            created_at: 1,
+        };
+        for command in ["/help", "/new", "/take org/app#1", "/issue fix it"] {
+            let rule = vec![RULE_TAG.to_owned(), "run-1/post".to_owned()];
+            assert_eq!(asked(&written(command, vec![rule])), Ask::Talk, "{command}");
+            assert_ne!(asked(&written(command, Vec::new())), Ask::Talk, "{command}");
+        }
+    }
 }

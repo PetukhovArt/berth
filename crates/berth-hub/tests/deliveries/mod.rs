@@ -52,6 +52,28 @@ fn usage(tokens: u64) -> Value {
         "cache_write_5m":0,"cache_write_1h":0}]})
 }
 
+async fn posted_by_a_rule(client: &HubClient, channel: &str, text: &str) -> berth_hub::Event {
+    let rule = json!({"v":1,"name":"says","trigger":{"on":"app.called"},
+        "reaction":{"steps":[{"post":{"channel":channel,"text":text}}]}});
+    client.publish_rule(&rule).await.unwrap();
+    let called = RuleEvent {
+        id: "said".into(),
+        source: Source::new("app", ""),
+        at_ms: 1,
+        kind: "app.called".into(),
+        payload: json!({}),
+    };
+    client.rule_inbound(&called).await.unwrap();
+    for _ in 0..100 {
+        let posts = client.read(channel, 0, None).await.unwrap();
+        if let Some(post) = posts.into_iter().find(|p| p.has_tag(RULE_TAG)) {
+            return post;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the rule did not post");
+}
+
 impl Stand {
     async fn new(session: SessionMode, (host, forge): (&str, &'static str), own: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
@@ -669,8 +691,7 @@ async fn an_owner_message_on_a_teammates_machine_counts_only_when_the_hub_finds_
     s.client.add_member("notes", &member).await.unwrap();
     let mut seqs = Vec::new();
     let to_agent = vec!["p".to_owned(), agent.clone()];
-    let by_rule = vec![RULE_TAG.to_owned(), "run/post".to_owned()];
-    for tags in [vec![to_agent.clone()], Vec::new(), vec![to_agent, by_rule]] {
+    for tags in [vec![to_agent.clone()], Vec::new()] {
         let posted = s
             .client
             .publish("notes", KIND_MESSAGE, "use blue", &tags, None)
@@ -678,6 +699,9 @@ async fn an_owner_message_on_a_teammates_machine_counts_only_when_the_hub_finds_
             .unwrap();
         seqs.push(posted.seq);
     }
+    let by_rule = posted_by_a_rule(&s.client, "notes", "@agent-1 use blue").await;
+    assert!(by_rule.tags.contains(&to_agent), "{by_rule:?}");
+    seqs.push(by_rule.seq);
     let about = |seq: i64| json!({"work":work.id,"message":{"channel":"notes","seq":seq}});
     let asked = bob
         .publish("notes", KIND_REQUEST, "Which colour?", &[], Some(&agent))

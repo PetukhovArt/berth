@@ -13,7 +13,9 @@ use crate::protocol::{
 use crate::rights::{authorize, Need, Permission};
 use crate::rules::frame::Sent;
 use crate::sandbox::provider::Sandboxes;
-use crate::store::{Event, Store, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_SETTLED};
+use crate::store::{
+    has_tag, Event, Store, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_SETTLED, RULE_TAG,
+};
 use crate::stream::{Ended, EndedWhy, PING_EVERY};
 use crate::tls::{acceptor, TlsFiles, TlsListener};
 use anyhow::Result;
@@ -493,6 +495,12 @@ async fn post_event(State(s): State<Shared>, headers: HeaderMap, Json(b): Json<P
         return Err(fail(
             StatusCode::BAD_REQUEST,
             format!("event kind {} is not allowed here", b.kind),
+        ));
+    }
+    if has_tag(&b.tags, RULE_TAG) {
+        return Err(fail(
+            StatusCode::BAD_REQUEST,
+            format!("the tag `{RULE_TAG}` is for posts of the hub's own rules"),
         ));
     }
     let store = s.store.lock().unwrap();

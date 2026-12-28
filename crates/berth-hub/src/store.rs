@@ -60,10 +60,13 @@ pub const RULE_TAG: &str = "rule";
 
 impl Event {
     pub fn has_tag(&self, name: &str) -> bool {
-        self.tags
-            .iter()
-            .any(|tag| tag.first().is_some_and(|k| k == name))
+        has_tag(&self.tags, name)
     }
+}
+
+pub(crate) fn has_tag(tags: &[Vec<String>], name: &str) -> bool {
+    tags.iter()
+        .any(|tag| tag.first().is_some_and(|k| k == name))
 }
 
 const CHAIN_SCAN: i64 = 100;

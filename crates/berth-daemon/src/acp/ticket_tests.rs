@@ -12,7 +12,7 @@ use berth_core::{
     PROTOCOL_VERSION, SCOPED_CHANNEL_PROTOCOL_VERSION,
 };
 use berth_hub::client::HubClient;
-use berth_hub::{MachineRegistration, Requester, WorkDone};
+use berth_hub::{MachineRegistration, Requester, WorkDone, RULE_TAG};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -152,6 +152,28 @@ async fn place(hub: &HubClient) -> String {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("the ticket was not placed");
+}
+
+async fn posted_by_a_rule(client: &HubClient, channel: &str, text: &str) -> berth_hub::Event {
+    let rule = json!({"v":1,"name":"says","trigger":{"on":"app.called"},
+        "reaction":{"steps":[{"post":{"channel":channel,"text":text}}]}});
+    client.publish_rule(&rule).await.unwrap();
+    let called = RuleEvent {
+        id: "said".into(),
+        source: Source::new("app", ""),
+        at_ms: 1,
+        kind: "app.called".into(),
+        payload: json!({}),
+    };
+    client.rule_inbound(&called).await.unwrap();
+    for _ in 0..100 {
+        let posts = client.read(channel, 0, None).await.unwrap();
+        if let Some(post) = posts.into_iter().find(|p| p.has_tag(RULE_TAG)) {
+            return post;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the rule did not post");
 }
 
 impl Ticket {
@@ -776,14 +798,9 @@ async fn an_answer_from_a_channel_carries_its_place_so_the_hub_can_check_who_wro
 async fn a_post_by_a_rule_reaches_the_coordinator_as_automation_and_the_owners_as_the_owners() {
     let ticket = Ticket::with_agent_that(&[json!({"expect": "session/prompt"})]).await;
     let (daemon, hub, agent) = (&ticket.daemon, &ticket.hub, &ticket.agent);
-    let by_rule = [vec![
-        berth_hub::RULE_TAG.to_owned(),
-        "run-1/failed".to_owned(),
-    ]];
     let kind = berth_hub::KIND_MESSAGE;
     hub.create_channel(TICKET).await.unwrap();
-    let failure = hub.publish(TICKET, kind, "Rule `triage` failed", &by_rule, None);
-    let failure = failure.await.unwrap();
+    let failure = posted_by_a_rule(hub, TICKET, "Rule `triage` failed").await;
     crate::front_door::to_coordinator(daemon, agent, &failure)
         .await
         .unwrap();
@@ -809,13 +826,10 @@ async fn a_post_by_a_rule_reaches_the_coordinator_as_automation_and_the_owners_a
 async fn a_mention_in_a_post_by_a_rule_is_not_an_owner_message() {
     let ticket = Ticket::new().await;
     let agent = ticket.hub.register_agent(ticket.agent.as_str(), None);
-    let agent = agent.await.unwrap();
+    agent.await.unwrap();
     ticket.hub.create_channel("notes").await.unwrap();
-    let rule = vec![berth_hub::RULE_TAG.to_owned(), "run-1/post".to_owned()];
-    let tags = [vec!["p".to_owned(), agent], rule];
-    let kind = berth_hub::KIND_MESSAGE;
-    let posted = ticket.hub.publish("notes", kind, "go on", &tags, None);
-    posted.await.unwrap();
+    let text = format!("@{} go on", ticket.agent.as_str());
+    posted_by_a_rule(&ticket.hub, "notes", &text).await;
     let mentions = ticket.hub.mentions(0).await.unwrap();
     crate::team_pending::queue(&ticket.daemon.store, HUB, &mentions).unwrap();
     ticket.daemon.deliver_pending(&ticket.hub, HUB, 5).await;
