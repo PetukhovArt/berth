@@ -56,7 +56,7 @@ function figure<T extends Shown>(pick: (summary: typeof current.value) => T, for
   const thenRatio = then?.ratio ?? null;
   const past = previous && then && thenRatio ? [counts(then, previous.merged), evidence(thenRatio, previous.merged)].filter((part) => part !== null).join(', ') : null;
   return {
-    value: now.ratio && [ratioText(now.ratio, thenRatio, format), partial.value && `(${partial.value})`].filter(Boolean).join(' '),
+    value: now.ratio && ratioText(now.ratio, thenRatio, format),
     exact: !!now.ratio?.exact && !partial.value,
     basis: now.ratio && counts(now, current.value.merged),
     evidence: evidence(now.ratio, current.value.merged),
@@ -97,7 +97,7 @@ const secondary = computed(() => {
       id: 'rework',
       label: t('factory.results.rework'),
       value: !now.merged ? noMerged.value : now.rework.known ? returned(now.rework) : t('factory.results.unknown'),
-      note: [now.rework.known ? partial.value : null, leftOut(now.rework.known)].filter(Boolean).join(', '),
+      note: [leftOut(now.rework.known), now.rework.known ? partial.value : null].filter(Boolean).join(', '),
       before: now.rework.known ? before(then?.rework.known ? returned(then.rework) : null) : null,
     },
     {
@@ -127,6 +127,7 @@ const secondary = computed(() => {
           <p v-if="!current.merged" class="value word">{{ noMerged }}</p>
           <template v-else>
             <p class="value" :class="{ word: interventions.value === null, bound: !interventions.exact }">{{ interventions.value ?? t('factory.results.unknown') }}</p>
+            <p v-if="interventions.value !== null && partial" class="note evidence" data-testid="factory-partial">{{ partial }}</p>
             <p v-if="interventions.basis" class="basis">{{ interventions.basis }}</p>
             <p v-if="interventions.evidence" class="note evidence" data-testid="factory-evidence">{{ interventions.evidence }}</p>
             <ul v-if="interventions.gaps.length" class="gaps" data-testid="factory-gaps">
@@ -140,6 +141,7 @@ const secondary = computed(() => {
           <p v-if="!current.merged" class="value word">{{ noMerged }}</p>
           <template v-else>
             <p class="value" :class="{ word: firstPass.value === null, bound: !firstPass.exact }">{{ firstPass.value ?? t('factory.results.unknown') }}</p>
+            <p v-if="firstPass.value !== null && partial" class="note evidence" data-testid="factory-partial">{{ partial }}</p>
             <p v-if="firstPass.basis" class="basis">{{ firstPass.basis }}</p>
             <p v-if="firstPass.evidence" class="note evidence" data-testid="factory-evidence">{{ firstPass.evidence }}</p>
             <ul v-if="firstPass.gaps.length" class="gaps" data-testid="factory-gaps">

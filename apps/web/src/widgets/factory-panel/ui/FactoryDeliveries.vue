@@ -26,7 +26,9 @@ function mergeText(delivery: HubDelivery): string {
 }
 
 function interventionsText(delivery: HubDelivery): string {
-  return delivery.interventions === null ? t('factory.results.interventionsGap', { count: delivery.recorded_interventions, reason: gapText(delivery.interventions_gap ?? null) }) : formatNumber(delivery.interventions);
+  if (delivery.interventions !== null) return formatNumber(delivery.interventions);
+  const reason = gapText(delivery.interventions_gap ?? null);
+  return delivery.recorded_interventions ? t('factory.results.interventionsGap', { count: delivery.recorded_interventions, reason }) : t('factory.results.notCounted', { reason });
 }
 
 function firstPassText(delivery: HubDelivery): string {
