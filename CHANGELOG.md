@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.31.0 (2026-12-28)
+
 - Added a Projects list on phones with workspace groups, path search and controls to add, rename and remove projects.
 - Added Hub delivery of verified Codex, Grok and Antigravity usage events and usage status to the sessions CLI.
 - Added session token usage for Codex, Grok and Antigravity and support for named CLI profiles.
