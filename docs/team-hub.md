@@ -482,7 +482,7 @@ the evidence is incomplete, never 0. The matching `_gap` field holds the reason 
   decisions on a Work Item. Answers to questions and automatic retries are separate facts. `recorded_interventions` is the lower bound.
 - `owner_answers` counts your answers to an Agent's questions and to approval cards. It is `null` when
   Berth cannot tell who gave an answer or to which intake, and when `interventions_gap` is
-  `session_unobservable`.
+  `session_unobservable` or `not_recorded`.
 - `interventions_gap` is `not_recorded` when the intake or one of its sessions began before this
   recording existed, `session_unobservable` when keys were typed into a session's terminal or
   recorded actions were lost, and `actor_unknown` when Berth cannot tell who acted.
@@ -498,7 +498,9 @@ Berth knows who acts from the connection that carries the action. The app counts
 `berth` command inside an Agent as that Agent, and the app's merge watcher as automatic. A message
 through a hub Channel or the Telegram bridge has a signed-in author. When you write in a Channel to
 an Agent on a teammate's Machine, or answer its question there, the hub checks the author against its
-own copy of the message. A
+own copy of the message. A post that a rule makes under your name, such as the notice that a run
+failed, still reaches the coordinator. Berth tells it that a rule wrote the post and does not count it.
+A stop counts only when it succeeds. A
 `berth` command in your own shell does not say who runs it, and neither does an app or daemon older
 than protocol 118. Such an action makes `interventions` unknown.
 
@@ -522,6 +524,8 @@ Factory > Activity divides by every verified merge in the period. When one of th
 evidence, the interventions figure reads "at least" (recorded interventions over all merges) and
 first-time acceptance shows the range that the missing results allow. With no full evidence and
 nothing recorded, the figure is unknown. A line gives the number of merges with full evidence.
+When a hub's list is cut off inside the period, the figures cover only the listed Work Items and
+read "partial data".
 
 For a dashboard of your own (Grafana, Metabase, a notebook), the hub writes a copy of the factory's
 data every minute, when something changed, to `<db>.factory.db` beside its database: `hub.db`

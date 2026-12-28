@@ -8,7 +8,7 @@ use berth_core::watcher::{
 };
 use berth_core::{AgentId, AgentStatus, SessionRef};
 use berth_hub::client::HubClient;
-use berth_hub::{mention_key, mentions_in, FactoryActor, Mention};
+use berth_hub::{mention_key, mentions_in, FactoryActor, Mention, RULE_TAG};
 
 use crate::channels::{self, hub};
 use crate::config::Config;
@@ -62,10 +62,7 @@ fn instructs(
 }
 
 fn from_an_app(m: &Mention) -> bool {
-    m.event
-        .tags
-        .iter()
-        .any(|tag| tag.first().map(String::as_str) == Some(APP_TAG))
+    m.event.has_tag(APP_TAG)
 }
 
 pub fn decide(m: &Mention, agent_names: &[&str], chain_limit: u32, idle: bool) -> Decision {
@@ -96,7 +93,9 @@ pub fn decide(m: &Mention, agent_names: &[&str], chain_limit: u32, idle: bool) -
 }
 
 fn author_of(m: &Mention) -> FactoryActor {
-    if m.from_owner {
+    if m.event.has_tag(RULE_TAG) {
+        FactoryActor::Automatic
+    } else if m.from_owner {
         FactoryActor::Owner
     } else if m.event.author_kind == "agent" {
         FactoryActor::Agent

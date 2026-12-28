@@ -2,6 +2,7 @@ use super::*;
 use berth_core::blueprint::SessionMode;
 use berth_hub::{
     FactoryActor, QueuedWork, RolePhase, RoleSignal, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST,
+    RULE_TAG,
 };
 use std::path::PathBuf;
 
@@ -243,6 +244,7 @@ fn assert_facts(delivery: &Value, facts: Value) {
 async fn a_clean_merge_is_a_first_pass_in_both_modes_on_both_forges() {
     for forge in [GITHUB, GITLAB] {
         let mut s = Stand::new(SessionMode::Single, forge, true).await;
+        s.prompts_observed = Some(true);
         s.walk_single(KEY, "1").await;
         assert!(s.observe(KEY, 42, true));
         let d = s.delivery(KEY).await;
@@ -255,6 +257,7 @@ async fn a_clean_merge_is_a_first_pass_in_both_modes_on_both_forges() {
         assert!(d["merged_at"].as_i64() >= d["started_at"].as_i64());
 
         let mut s = Stand::new(SessionMode::PerStage, forge, true).await;
+        s.prompts_observed = Some(true);
         s.walk_per_stage(KEY, "1").await;
         s.answer(KEY, "approve").await;
         s.settles(KEY, "examine").await;
@@ -270,6 +273,7 @@ async fn a_clean_merge_is_a_first_pass_in_both_modes_on_both_forges() {
 #[tokio::test]
 async fn any_return_to_the_factory_ends_the_first_pass() {
     let mut s = Stand::new(SessionMode::PerStage, GITHUB, true).await;
+    s.prompts_observed = Some(true);
     s.walk_per_stage(KEY, "1").await;
     s.answer(KEY, "reject").await;
     let again = s.work().await;
@@ -403,7 +407,7 @@ async fn a_member_sees_only_the_deliveries_of_their_own_runs() {
     assert_eq!(view["deliveries"][0]["key"], "org/app#9");
     assert_facts(
         &view["deliveries"][0],
-        json!({"mode":null,"profile":null,"rework":null,"tokens":null,"owner_answers":0}),
+        json!({"mode":null,"profile":null,"rework":null,"tokens":null,"owner_answers":null}),
     );
     s.client = theirs;
     assert_eq!(s.delivery(KEY).await["first_pass"], true);
@@ -437,6 +441,7 @@ async fn a_deleted_rule_leaves_its_facts_and_nulls_only_what_it_took_away() {
 #[tokio::test]
 async fn answers_late_answers_and_retries_are_separate_facts() {
     let mut s = Stand::new(SessionMode::PerStage, GITHUB, true).await;
+    s.prompts_observed = Some(true);
     let first = s.take(KEY, "1").await;
     s.receipt(&first, "a", None, 1).await;
     let second = s.work().await;
@@ -472,6 +477,9 @@ async fn answers_late_answers_and_retries_are_separate_facts() {
         &s.delivery(KEY).await,
         json!({"owner_answers":1,"automatic_retries":1,"first_pass":true,"tokens":null}),
     );
+    let posts = s.client.read(KEY, 0, None).await.unwrap();
+    let late = posts.iter().find(|p| p.content.contains("later answer"));
+    assert!(late.expect("the late note").has_tag(RULE_TAG));
 }
 
 #[tokio::test]
@@ -554,9 +562,12 @@ async fn a_session_that_cannot_observe_prompts_leaves_interventions_unknown() {
         let work = s.walk_single(KEY, "1").await;
         s.action("a1", json!({"work":work.id}), "message", "owner")
             .await;
+        s.action("a2", json!({"work":work.id}), "answer", "owner")
+            .await;
         assert_facts(
             &s.delivery(KEY).await,
-            json!({"interventions":null,"interventions_gap":gap,"recorded_interventions":1}),
+            json!({"interventions":null,"interventions_gap":gap,"recorded_interventions":1,
+                "owner_answers":null}),
         );
     }
     let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
@@ -657,7 +668,9 @@ async fn an_owner_message_on_a_teammates_machine_counts_only_when_the_hub_finds_
     s.client.create_channel("notes").await.unwrap();
     s.client.add_member("notes", &member).await.unwrap();
     let mut seqs = Vec::new();
-    for tags in [vec![vec!["p".to_owned(), agent.clone()]], Vec::new()] {
+    let to_agent = vec!["p".to_owned(), agent.clone()];
+    let by_rule = vec![RULE_TAG.to_owned(), "run/post".to_owned()];
+    for tags in [vec![to_agent.clone()], Vec::new(), vec![to_agent, by_rule]] {
         let posted = s
             .client
             .publish("notes", KIND_MESSAGE, "use blue", &tags, None)
@@ -682,6 +695,7 @@ async fn an_owner_message_on_a_teammates_machine_counts_only_when_the_hub_finds_
     s.action("b2", about(seqs[0]), "message", "owner").await;
     s.action("b3", json!({"work":work.id}), "message", "owner")
         .await;
+    s.action("b5", about(seqs[2]), "message", "owner").await;
     let bob = std::mem::replace(&mut s.client, ann);
     assert_facts(
         &s.delivery(KEY).await,

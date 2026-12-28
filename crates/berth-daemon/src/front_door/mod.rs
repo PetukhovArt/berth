@@ -4,12 +4,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
+use berth_core::apps::APP_TAG;
 use berth_core::tracker::{TrackerBinding, TrackerCall};
 use berth_core::watcher::{BoxFuture, Emitter, Source, Watcher};
 use berth_core::{AgentId, AgentKind, EntityId, Project};
 use berth_hub::client::HubClient;
 use berth_hub::{
-    Event, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_SETTLED, MENTION_TAG,
+    Event, FactoryActor, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_SETTLED,
+    MENTION_TAG, RULE_TAG,
 };
 use rusqlite::{params, OptionalExtension};
 
@@ -98,14 +100,10 @@ impl FrontDoor {
                 None => None,
             };
             for event in hub.read(&summary.key, after, None).await? {
-                if event.author == me {
+                if event.author == me && !event.has_tag(APP_TAG) {
                     let done = match (&door, &coordinator) {
                         (Some(door), _) => door.handle(&event).await,
-                        (None, Some(agent)) if is_plain(&event) => {
-                            let text =
-                                format!("The owner wrote in {}: {}", summary.key, event.content);
-                            self.daemon.deliver_owner_prompt(agent, &text).await
-                        }
+                        (None, Some(agent)) => to_coordinator(&self.daemon, agent, &event).await,
                         _ => Ok(()),
                     };
                     if let Err(e) = done {
@@ -140,15 +138,43 @@ fn set_cursor(store: &Store, hub_key: &str, channel: &str, seq: i64) -> Result<(
     Ok(())
 }
 
-fn mentions(event: &Event) -> bool {
-    event
-        .tags
-        .iter()
-        .any(|t| t.first().is_some_and(|k| k == MENTION_TAG))
+#[derive(Clone, Copy)]
+struct Writer {
+    name: &'static str,
+    actor: FactoryActor,
+}
+
+fn writer(event: &Event) -> Writer {
+    if event.has_tag(RULE_TAG) {
+        Writer {
+            name: "A Berth rule, not the owner,",
+            actor: FactoryActor::Automatic,
+        }
+    } else {
+        Writer {
+            name: "The owner",
+            actor: FactoryActor::Owner,
+        }
+    }
 }
 
 fn is_plain(event: &Event) -> bool {
-    event.kind == KIND_MESSAGE && !mentions(event) && !event.content.trim_start().starts_with('/')
+    event.kind == KIND_MESSAGE
+        && !event.has_tag(MENTION_TAG)
+        && !event.content.trim_start().starts_with('/')
+}
+
+pub(crate) async fn to_coordinator(
+    daemon: &Arc<Daemon>,
+    agent: &AgentId,
+    event: &Event,
+) -> Result<()> {
+    if !is_plain(event) {
+        return Ok(());
+    }
+    let Writer { name, actor } = writer(event);
+    let text = format!("{name} wrote in {}: {}", event.channel, event.content);
+    daemon.deliver_prompt_by(actor, agent, &text).await
 }
 
 fn answered_seq(event: &Event) -> Option<i64> {
@@ -184,12 +210,14 @@ impl Door<'_> {
     async fn handle(&self, event: &Event) -> Result<()> {
         match event.kind {
             KIND_ANSWER => self.answered(event).await,
-            KIND_MESSAGE if !mentions(event) => self.message(&event.content).await,
+            KIND_MESSAGE if !event.has_tag(MENTION_TAG) => {
+                self.message(&event.content, writer(event)).await
+            }
             _ => Ok(()),
         }
     }
 
-    async fn message(&self, text: &str) -> Result<()> {
+    async fn message(&self, text: &str, by: Writer) -> Result<()> {
         match route::ask(text) {
             Ask::Help => self.note(route::HELP).await,
             Ask::Reset => {
@@ -199,11 +227,11 @@ impl Door<'_> {
             }
             Ask::Take(key) => self.take(&key).await,
             Ask::Issue(text) => self.draft(&text).await,
-            Ask::Talk => self.talk(text).await,
+            Ask::Talk => self.talk(text, by).await,
         }
     }
 
-    async fn talk(&self, text: &str) -> Result<()> {
+    async fn talk(&self, text: &str, by: Writer) -> Result<()> {
         let binding = self.binding()?;
         let tracker = binding
             .as_ref()
@@ -217,7 +245,7 @@ impl Door<'_> {
                 .max_by_key(|item| item.hub_key == self.hub_key)
         });
         if let Some(item) = running {
-            return self.to_run(item, text).await;
+            return self.to_run(item, text, by).await;
         }
         let guess = named.first().map(|key| {
             format!("{key} has no run, so the foreman takes this message; send /take {key} to hand it to the factory.")
@@ -225,17 +253,19 @@ impl Door<'_> {
         if let Some(guess) = guess {
             self.note(&guess).await?;
         }
-        self.to_foreman(text).await
+        self.to_foreman(text, by).await
     }
 
-    async fn to_run(&self, item: &LiveItem, text: &str) -> Result<()> {
+    async fn to_run(&self, item: &LiveItem, text: &str, by: Writer) -> Result<()> {
         let LiveItem { hub_key, hub, key } = item;
-        let quoted = format!("The owner wrote in the Channel {}: {text}", self.channel);
+        let quoted = format!("{} wrote in the Channel {}: {text}", by.name, self.channel);
         hub.post_note(key, &quoted, None).await?;
         let coordinator = crate::coordinator::live_agent(self.store(), hub_key, key)?;
         match coordinator.map_or_else(|| run_agent(self.store(), hub_key, key), |a| Ok(Some(a)))? {
             Some(agent) => {
-                self.daemon.deliver_owner_prompt(&agent, &quoted).await?;
+                self.daemon
+                    .deliver_prompt_by(by.actor, &agent, &quoted)
+                    .await?;
                 self.note(&format!("Sent to the run of {key}.")).await
             }
             None => {
@@ -454,8 +484,8 @@ impl Door<'_> {
         )
     }
 
-    async fn to_foreman(&self, text: &str) -> Result<()> {
-        let message = format!("The owner wrote in `{}`: {text}", self.channel);
+    async fn to_foreman(&self, text: &str, by: Writer) -> Result<()> {
+        let message = format!("{} wrote in `{}`: {text}", by.name, self.channel);
         self.foreman_with(Some(&message)).await?;
         Ok(())
     }

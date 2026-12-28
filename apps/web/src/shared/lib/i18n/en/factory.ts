@@ -228,6 +228,7 @@ export const factory = {
     atLeastValue: 'at least {value}',
     exactly: 'exactly {value}',
     between: 'from {low} to {high}',
+    partial: 'partial data',
     fullEvidence: 'full evidence for {count} of {total}',
     leftOut: { one: '{count} merged MR left out: evidence missing', other: '{count} merged MRs left out: evidence missing' },
     previous: 'Previous {span}: {value}',

@@ -180,6 +180,9 @@ reaction:
         (Some("new"), Some("done"))
     );
     assert_eq!(refused.detail["state"], "triage");
+    let posts = ann.read("K-2", 0, None).await.unwrap();
+    let told = posts.iter().find(|p| p.content.contains("rules retry"));
+    assert!(told.expect("the failure post").has_tag(berth_hub::RULE_TAG));
 }
 
 #[tokio::test]

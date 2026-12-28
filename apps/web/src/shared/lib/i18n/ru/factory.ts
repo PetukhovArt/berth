@@ -228,6 +228,7 @@ export const factory = {
     atLeastValue: 'не менее {value}',
     exactly: 'ровно {value}',
     between: 'от {low} до {high}',
+    partial: 'неполные данные',
     fullEvidence: 'полные данные: {count} из {total}',
     leftOut: { one: 'Не учтён {count} слитый MR: не хватает данных', few: 'Не учтены {count} слитых MR: не хватает данных', many: 'Не учтено {count} слитых MR: не хватает данных', other: 'Не учтено {count} слитых MR: не хватает данных' },
     previous: 'Предыдущие {span}: {value}',

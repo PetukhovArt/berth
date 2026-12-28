@@ -392,10 +392,18 @@ impl Daemon {
         to.waits_for_report.unwrap_or_else(in_a_turn)
     }
 
-    pub(crate) fn note_stop(&self, agent: &AgentId, by: FactoryActor) {
-        if self.stop_interrupts_work(agent) {
+    pub(crate) async fn stop_noted(
+        &self,
+        agent: &AgentId,
+        by: FactoryActor,
+        stop: impl std::future::Future<Output = Result<()>>,
+    ) -> Result<()> {
+        let interrupts = self.stop_interrupts_work(agent);
+        stop.await?;
+        if interrupts {
             self.note_action(agent, FactoryActionKind::Stop, by);
         }
+        Ok(())
     }
 
     pub(crate) fn note_raw_keys(&self, agent: &AgentId, keys: &[u8], by: FactoryActor) {
@@ -409,8 +417,18 @@ impl Daemon {
         agent: &AgentId,
         text: &str,
     ) -> Result<()> {
+        self.deliver_prompt_by(FactoryActor::Owner, agent, text)
+            .await
+    }
+
+    pub(crate) async fn deliver_prompt_by(
+        self: &std::sync::Arc<Self>,
+        by: FactoryActor,
+        agent: &AgentId,
+        text: &str,
+    ) -> Result<()> {
         let delivered = self.deliver_prompt(agent, text).await?;
-        self.note_delivered(agent, delivered, false, FactoryActor::Owner);
+        self.note_delivered(agent, delivered, false, by);
         Ok(())
     }
 }
@@ -558,13 +576,15 @@ mod tests {
     #[tokio::test]
     async fn a_stop_counts_only_while_the_stage_works() {
         let (daemon, id) = stand();
-        daemon.note_stop(&id, FactoryActor::Unknown);
+        let stopped = daemon.stop_noted(&id, FactoryActor::Unknown, async { Ok(()) });
+        stopped.await.unwrap();
         daemon
             .store
             .conn()
             .execute("UPDATE agent_roles SET report = '{}'", [])
             .unwrap();
-        daemon.note_stop(&id, FactoryActor::Unknown);
+        let stopped = daemon.stop_noted(&id, FactoryActor::Unknown, async { Ok(()) });
+        stopped.await.unwrap();
         assert_eq!(
             payloads(&daemon),
             [json!({"kind":"stop","actor":"unknown","session":"a1","work":"mw-1"})]

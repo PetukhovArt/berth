@@ -40,7 +40,8 @@ const before = (text: string | null) => {
   return text === null ? t('factory.results.previousNone', { span: span.value }) : t('factory.results.previous', { span: span.value, value: text });
 };
 const observed = computed(() => reporting.value.length > mergeless.value.length);
-const noMerged = computed(() => t(observed.value ? 'factory.results.noMerged' : 'factory.results.unknown'));
+const noMerged = computed(() => t(observed.value && !result.value.incomplete ? 'factory.results.noMerged' : 'factory.results.unknown'));
+const partial = computed(() => (result.value.incomplete ? t('factory.results.partial') : null));
 
 const namedGaps = (gaps: Gap[]) => gaps.map(({ code, count }) => ({ code, text: gapText(code), count: formatNumber(count) }));
 
@@ -55,8 +56,8 @@ function figure<T extends Shown>(pick: (summary: typeof current.value) => T, for
   const thenRatio = then?.ratio ?? null;
   const past = previous && then && thenRatio ? [counts(then, previous.merged), evidence(thenRatio, previous.merged)].filter((part) => part !== null).join(', ') : null;
   return {
-    value: now.ratio && ratioText(now.ratio, thenRatio, format),
-    exact: !!now.ratio?.exact,
+    value: now.ratio && [ratioText(now.ratio, thenRatio, format), partial.value && `(${partial.value})`].filter(Boolean).join(' '),
+    exact: !!now.ratio?.exact && !partial.value,
     basis: now.ratio && counts(now, current.value.merged),
     evidence: evidence(now.ratio, current.value.merged),
     gaps: namedGaps(now.gaps),
@@ -89,21 +90,21 @@ const secondary = computed(() => {
       id: 'lead',
       label: t('factory.results.lead'),
       value: now.lead === null ? noMerged.value : formatDuration(now.lead),
-      note: null,
+      note: now.lead === null ? null : partial.value,
       before: now.lead === null ? null : before(then?.lead == null ? null : formatDuration(then.lead)),
     },
     {
       id: 'rework',
       label: t('factory.results.rework'),
       value: !now.merged ? noMerged.value : now.rework.known ? returned(now.rework) : t('factory.results.unknown'),
-      note: leftOut(now.rework.known),
+      note: [now.rework.known ? partial.value : null, leftOut(now.rework.known)].filter(Boolean).join(', '),
       before: now.rework.known ? before(then?.rework.known ? returned(then.rework) : null) : null,
     },
     {
       id: 'unmerged',
       label: t('factory.results.unmerged'),
       value: observed.value ? formatNumber(now.unmerged) : t('factory.results.unknown'),
-      note: null,
+      note: observed.value ? partial.value : null,
       before: observed.value && then ? before(formatNumber(then.unmerged)) : null,
     },
   ];

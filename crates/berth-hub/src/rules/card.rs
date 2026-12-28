@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::frame::Out;
 use crate::store::{
-    now_ms, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_SETTLED, VIA_COORDINATOR,
+    now_ms, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_SETTLED, RULE_TAG, VIA_COORDINATOR,
 };
 use crate::work_items;
 
@@ -646,7 +646,9 @@ impl Store {
                 origin(source),
                 origin(first)
             );
-            let event = self.post(&card.channel, &card.owner, KIND_MESSAGE, &note, &[])?;
+            let key = format!("{work_item}/{seq}/late/{handled}");
+            let tags = [vec![RULE_TAG.to_owned(), key]];
+            let event = self.post(&card.channel, &card.owner, KIND_MESSAGE, &note, &tags)?;
             out.push(event);
             return work_items::note(
                 &self.db,

@@ -187,6 +187,7 @@ fn actions(db: &Connection, key: &str) -> Result<Vec<(String, FactoryAction)>> {
 }
 
 const SESSION_UNOBSERVABLE: &str = "session_unobservable";
+const NOT_RECORDED: &str = "not_recorded";
 
 fn interventions_gap(
     placed: &[&Placed],
@@ -205,7 +206,7 @@ fn interventions_gap(
         || sessions().any(Option::is_none)
         || placed.iter().any(|p| p.unsettled)
     {
-        Some("not_recorded")
+        Some(NOT_RECORDED)
     } else if actions
         .iter()
         .any(|a| a.unprompted() && a.actor == FactoryActor::Unknown)
@@ -445,7 +446,7 @@ fn delivery(
         .filter(|a| a.unprompted())
         .count() as i64;
     let interventions_gap = interventions_gap(&placed, &actions, intake.at >= recorded_since);
-    let answers_are_known = interventions_gap != Some(SESSION_UNOBSERVABLE)
+    let answers_are_known = !matches!(interventions_gap, Some(SESSION_UNOBSERVABLE | NOT_RECORDED))
         && !actions
             .iter()
             .any(|a| !a.unprompted() && a.actor == FactoryActor::Unknown);

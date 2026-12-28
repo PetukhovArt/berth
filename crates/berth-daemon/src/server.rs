@@ -1938,28 +1938,28 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                     reply_done(&out_tx, req_id, daemon.end_self(&id)).await;
                 }
                 ClientRequest::EndAgent { req_id, id } => {
-                    daemon.note_stop(&id, daemon.actor_of(origin.as_ref()));
-                    reply_done(&out_tx, req_id, daemon.end_agent(&id)).await;
+                    let by = daemon.actor_of(origin.as_ref());
+                    let ended = daemon.stop_noted(&id, by, async { daemon.end_agent(&id) });
+                    reply_done(&out_tx, req_id, ended.await).await;
                 }
                 ClientRequest::ArchiveAgent { req_id, id } => {
-                    daemon.note_stop(&id, daemon.actor_of(origin.as_ref()));
-                    reply_done(&out_tx, req_id, daemon.archive_agent(&id)).await;
+                    let by = daemon.actor_of(origin.as_ref());
+                    let archived = daemon.stop_noted(&id, by, async { daemon.archive_agent(&id) });
+                    reply_done(&out_tx, req_id, archived.await).await;
                 }
                 ClientRequest::UnarchiveAgent { req_id, id } => {
                     reply_done(&out_tx, req_id, daemon.unarchive_agent(&id)).await;
                 }
                 ClientRequest::StopAgent { req_id, id } => {
-                    daemon.note_stop(&id, daemon.actor_of(origin.as_ref()));
-                    reply_done(
-                        &out_tx,
-                        req_id,
-                        daemon.stop_agent_or_its_acp_turn(&id).await,
-                    )
-                    .await;
+                    let by = daemon.actor_of(origin.as_ref());
+                    let stopped =
+                        daemon.stop_noted(&id, by, daemon.stop_agent_or_its_acp_turn(&id));
+                    reply_done(&out_tx, req_id, stopped.await).await;
                 }
                 ClientRequest::CancelAcpTurn { req_id, id } => {
-                    daemon.note_stop(&id, daemon.actor_of(origin.as_ref()));
-                    reply_done(&out_tx, req_id, daemon.acp_stop(&id).await).await;
+                    let by = daemon.actor_of(origin.as_ref());
+                    let stopped = daemon.stop_noted(&id, by, daemon.acp_stop(&id));
+                    reply_done(&out_tx, req_id, stopped.await).await;
                 }
                 ClientRequest::ArchiveExternalSession {
                     req_id,

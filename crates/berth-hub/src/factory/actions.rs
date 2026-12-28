@@ -5,7 +5,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::store::{EVENT_TAG, MENTION_TAG};
+use crate::store::{EVENT_TAG, MENTION_TAG, RULE_TAG};
 use crate::work_items;
 
 pub const FACTORY_ACTION_EVENT: &str = "factory.action";
@@ -116,15 +116,24 @@ fn targets(db: &Connection, from: &str, action: &FactoryAction) -> Result<Vec<Ta
         .collect())
 }
 
+struct Writer {
+    member: String,
+    is_agent: bool,
+    is_rule: bool,
+}
+
 fn writer_to(
     db: &Connection,
     from: &str,
     session: &str,
     message: &ChannelMessage,
-) -> Result<Option<(String, bool)>> {
+) -> Result<Option<Writer>> {
     Ok(db
         .query_row(
-            "SELECT e.author, w.kind = 'agent' FROM events e
+            "SELECT e.author, w.kind = 'agent',
+               EXISTS (SELECT 1 FROM json_each(e.tags) t
+                 WHERE json_extract(t.value, '$[0]') = ?7)
+             FROM events e
              JOIN members w ON w.id = e.author
              WHERE e.seq = ?1 AND e.channel = ?2 AND EXISTS (
                SELECT 1 FROM json_each(e.tags) t
@@ -141,9 +150,16 @@ fn writer_to(
                 MENTION_TAG,
                 session,
                 from,
-                EVENT_TAG
+                EVENT_TAG,
+                RULE_TAG
             ],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| {
+                Ok(Writer {
+                    member: r.get(0)?,
+                    is_agent: r.get(1)?,
+                    is_rule: r.get(2)?,
+                })
+            },
         )
         .optional()?)
 }
@@ -157,10 +173,11 @@ fn verified_actor(
     if let Some(message) = &action.message {
         let session = action.session.as_deref().unwrap_or_default();
         return Ok(match writer_to(db, from, session, message)? {
-            Some((writer, _)) if writer == owner => FactoryActor::Owner,
+            Some(w) if w.member == owner && !w.is_rule => FactoryActor::Owner,
             _ if action.actor == FactoryActor::Unknown => FactoryActor::Unknown,
-            Some((_, true)) => FactoryActor::Agent,
-            Some((_, false)) => FactoryActor::Other,
+            Some(w) if w.is_rule => FactoryActor::Automatic,
+            Some(w) if w.is_agent => FactoryActor::Agent,
+            Some(_) => FactoryActor::Other,
             None => FactoryActor::Unknown,
         });
     }

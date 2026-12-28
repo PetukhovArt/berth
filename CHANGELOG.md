@@ -21,6 +21,7 @@
 - Fixed Reviews repeating a lost connection error under every project on phones. Reviews now refreshes on reconnect.
 - Fixed Factory opening a team Channel with the same name for a Work Item of your Personal Hub.
 - Fixed a message in a team Channel reaching the coordinator of your Personal Hub when both hubs have a Work Item with the same key.
+- Fixed a coordinator or foreman being told that you wrote a post which a rule made, and Agents getting a post by an App in a Work Item's or project's Channel.
 - Fixed missing single-session role runs and failed stage attempts in Factory. Late reports keep their original stage, and invalid reports cannot advance a Work Item.
 - Fixed Factory counting merge requests created while an Agent was queued or after the Work Item closed.
 - Fixed missed merges when CI details are unavailable or GitLab hosts share a project path and merge request number.

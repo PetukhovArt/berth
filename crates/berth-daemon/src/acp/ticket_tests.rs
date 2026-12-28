@@ -75,6 +75,19 @@ impl Client {
         }
     }
 
+    async fn refused(&mut self, why: &str) {
+        loop {
+            match read_frame::<ServerEvent, _>(&mut self.0).await.unwrap() {
+                Some(ServerEvent::Error { message, .. }) => {
+                    return assert!(message.contains(why), "{message}")
+                }
+                Some(ServerEvent::Ack { req_id: 1, .. }) => panic!("the request was accepted"),
+                Some(_) => {}
+                None => panic!("the daemon hung up"),
+            }
+        }
+    }
+
     async fn prompt(&mut self, agent: &AgentId, text: &str) {
         self.ask(ClientRequest::AcpPrompt {
             req_id: 1,
@@ -757,4 +770,76 @@ async fn an_answer_from_a_channel_carries_its_place_so_the_hub_can_check_who_wro
     let noted = log.iter().find(|e| e.kind == "action").unwrap();
     let place = json!({"channel": "notes", "seq": answer});
     assert_eq!(noted.detail["message"], place);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_post_by_a_rule_reaches_the_coordinator_as_automation_and_the_owners_as_the_owners() {
+    let ticket = Ticket::with_agent_that(&[json!({"expect": "session/prompt"})]).await;
+    let (daemon, hub, agent) = (&ticket.daemon, &ticket.hub, &ticket.agent);
+    let by_rule = [vec![
+        berth_hub::RULE_TAG.to_owned(),
+        "run-1/failed".to_owned(),
+    ]];
+    let kind = berth_hub::KIND_MESSAGE;
+    hub.create_channel(TICKET).await.unwrap();
+    let failure = hub.publish(TICKET, kind, "Rule `triage` failed", &by_rule, None);
+    let failure = failure.await.unwrap();
+    crate::front_door::to_coordinator(daemon, agent, &failure)
+        .await
+        .unwrap();
+    assert_eq!(ticket.noted().await, pairs(&[("message", "automatic")]));
+    assert_eq!(ticket.delivery().await["interventions"], 0);
+    let told = json!(daemon.acp_transcript(agent, 0).unwrap()).to_string();
+    assert!(
+        told.contains("A Berth rule, not the owner, wrote"),
+        "{told}"
+    );
+
+    let typed = hub.publish(TICKET, kind, "use blue", &[], None);
+    let typed = typed.await.unwrap();
+    crate::front_door::to_coordinator(daemon, agent, &typed)
+        .await
+        .unwrap();
+    let want = [("message", "automatic"), ("message", "owner")];
+    assert_eq!(ticket.noted().await, pairs(&want));
+    assert_eq!(ticket.delivery().await["interventions"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mention_in_a_post_by_a_rule_is_not_an_owner_message() {
+    let ticket = Ticket::new().await;
+    let agent = ticket.hub.register_agent(ticket.agent.as_str(), None);
+    let agent = agent.await.unwrap();
+    ticket.hub.create_channel("notes").await.unwrap();
+    let rule = vec![berth_hub::RULE_TAG.to_owned(), "run-1/post".to_owned()];
+    let tags = [vec!["p".to_owned(), agent], rule];
+    let kind = berth_hub::KIND_MESSAGE;
+    let posted = ticket.hub.publish("notes", kind, "go on", &tags, None);
+    posted.await.unwrap();
+    let mentions = ticket.hub.mentions(0).await.unwrap();
+    crate::team_pending::queue(&ticket.daemon.store, HUB, &mentions).unwrap();
+    ticket.daemon.deliver_pending(&ticket.hub, HUB, 5).await;
+    assert_eq!(ticket.noted().await, pairs(&[("message", "automatic")]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_that_failed_is_not_an_owner_action() {
+    let ticket = Ticket::new().await;
+    let mut app = Client::connect(&ticket.daemon, PROTOCOL_VERSION, Some(Origin::Owner)).await;
+    let id = ticket.agent.clone();
+    let on_agents = |sql: &str| ticket.daemon.store.conn().execute_batch(sql).unwrap();
+    on_agents(
+        "CREATE TRIGGER full BEFORE UPDATE ON agents
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    let end = || ClientRequest::EndAgent {
+        req_id: 1,
+        id: id.clone(),
+    };
+    app.send(end()).await;
+    app.refused("disk full").await;
+    assert_eq!(ticket.noted().await, pairs(&[]));
+    on_agents("DROP TRIGGER full");
+    app.ask(end()).await;
+    assert_eq!(ticket.noted().await, pairs(&[("stop", "owner")]));
 }

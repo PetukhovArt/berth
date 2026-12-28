@@ -56,6 +56,16 @@ pub struct Mention {
 }
 
 pub const MENTION_TAG: &str = "p";
+pub const RULE_TAG: &str = "rule";
+
+impl Event {
+    pub fn has_tag(&self, name: &str) -> bool {
+        self.tags
+            .iter()
+            .any(|tag| tag.first().is_some_and(|k| k == name))
+    }
+}
+
 const CHAIN_SCAN: i64 = 100;
 const CHANNELS_SEEN_BY: &str = "SELECT channel FROM channel_members WHERE member = ?1
      OR member IN (SELECT id FROM members WHERE kind='agent' AND status='agent' AND owner = ?1)";

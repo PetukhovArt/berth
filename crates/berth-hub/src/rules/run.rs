@@ -24,7 +24,7 @@ use super::frame::{announce, Out};
 use super::{card, cause, skip, team, LIVE};
 use crate::rights::{authorize, role_permissions, Need, Permission, Refusal};
 use crate::server::{Reply, Shared};
-use crate::store::{now_ms, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST};
+use crate::store::{now_ms, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, RULE_TAG};
 use crate::work_items;
 
 pub(super) const RUN_TABLES: &str = "
@@ -48,7 +48,6 @@ pub(super) const RUN_TABLES: &str = "
 
 const TICK: Duration = Duration::from_secs(1);
 pub(super) const RULES_CHANNEL: &str = "rules";
-const RULE_TAG: &str = "rule";
 const RUN_LIVE: &str = "live";
 const STOPS_RUN: [&str; 2] = ["tracker.issue_closed", "tracker.issue_released"];
 const PENDING: &str = "pending";
