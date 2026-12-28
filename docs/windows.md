@@ -121,10 +121,14 @@ in `%LOCALAPPDATA%\Berth\build` (`src` for the exported tree, `target` for an in
 at the build before, and the Start Menu gets a `Berth` shortcut to `app\current\berth-desktop.exe`. The
 working copy uses `~\.berth`, the OS keychain and your real daemon.
 
+The build runs at below-normal priority with 6 cargo jobs (fewer on a CPU with fewer threads), whatever
+`jobs` says in `~\.cargo\config.toml`. Set `CARGO_BUILD_JOBS` to change the number.
+
 cargo keeps the artifacts of every older build in `target`, so the cache grows with each update. After
-an install the script checks its size: over 20 GB (`-CacheLimitGB` changes the limit) it removes
-`target\release\incremental`, and if the cache is still over the limit, the whole `target`. The next
-update then builds from scratch and takes longer.
+an install the script checks its size. Over 20 GB (`-CacheLimitGB` changes the limit) it removes the
+artifacts of berth's own crates that no build has written for 2 days. If the cache is still over the
+limit, it removes `target\release\incremental`, then the whole `target`. After either of those the next
+update takes longer.
 
 ### Speech engine
 
