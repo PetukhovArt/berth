@@ -38,6 +38,7 @@
 - Fixed chat joining assistant updates across tool calls without paragraph breaks, which could pull later messages into a list.
 - Fixed desktop updates from source failing at installation after both builds succeeded.
 - Windows: Fixed terminal windows flashing when Berth checks GitHub and GitLab credentials in the background.
+- Windows: Fixed slow updates of a working copy: cache cleanup keeps the incremental cache while removing old artifacts is enough, and the build uses up to 6 cargo jobs at below-normal priority.
 - Removed Agent log from the phone session menu and chat error screen.
 
 ## 0.30.0 (2026-12-25)

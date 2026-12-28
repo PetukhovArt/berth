@@ -24,6 +24,8 @@ $current = Join-Path $appDir 'current'
 $previous = Join-Path $appDir 'previous'
 $statusPath = Join-Path $buildDir 'status.json'
 $exeName = 'berth-desktop.exe'
+$StaleDays = 2
+$BuildJobs = 6
 
 function Read-Build([string]$dir) {
     $file = Join-Path $dir 'build.json'
@@ -42,13 +44,34 @@ function Get-SizeGB([string]$dir) {
     [math]::Round([double]$bytes / 1GB, 1)
 }
 
+# Only our own crates: cargo never rewrites the artifacts of an unchanged dependency, so their age says nothing.
+function Remove-StaleArtifacts([string]$targetDir) {
+    $release = Join-Path $targetDir 'release'
+    $cutoff = (Get-Date).AddDays(-$StaleDays)
+    $parents = @(Get-ChildItem -LiteralPath (Join-Path $release 'build') -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^berth(-[a-z]+)?$' } | ForEach-Object { $_.FullName })
+    $parents += Join-Path $release 'incremental'
+    foreach ($parent in $parents) {
+        foreach ($dir in @(Get-ChildItem -LiteralPath $parent -Directory -ErrorAction SilentlyContinue)) {
+            $fresh = Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.LastWriteTime -ge $cutoff } | Select-Object -First 1
+            if (-not $fresh) { Remove-Item -Recurse -Force -LiteralPath $dir.FullName -ErrorAction SilentlyContinue }
+        }
+    }
+}
+
 # cargo never deletes artifacts from an older build, so each update leaves its own copy behind.
+# The incremental cache goes late: without it the next update takes more than twice as long.
 function Limit-Cache([string]$targetDir) {
     try {
         $size = Get-SizeGB $targetDir
         if ($size -le $CacheLimitGB) { return }
+        Add-Log "build cache is $size GB, over $CacheLimitGB GB: removing artifacts older than $StaleDays days"
+        Remove-StaleArtifacts $targetDir
+        $size = Get-SizeGB $targetDir
+        if ($size -le $CacheLimitGB) { return }
         $incremental = Join-Path $targetDir 'release\incremental'
-        Add-Log "build cache is $size GB, over $CacheLimitGB GB: removing $incremental"
+        Add-Log "build cache is still $size GB: removing $incremental"
         Remove-Item -Recurse -Force -LiteralPath $incremental -ErrorAction SilentlyContinue
         $size = Get-SizeGB $targetDir
         if ($size -le $CacheLimitGB) { return }
@@ -281,6 +304,8 @@ try {
     $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '16'
     $env:CARGO_PROFILE_RELEASE_INCREMENTAL = 'true'
     $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = '2'
+    if (-not $env:CARGO_BUILD_JOBS) { $env:CARGO_BUILD_JOBS = [math]::Min($BuildJobs, [Environment]::ProcessorCount) }
+    Add-Log "cargo jobs: $env:CARGO_BUILD_JOBS"
 
     $daemonExe = Join-Path $env:CARGO_TARGET_DIR 'release\berth.exe'
     $installedDaemon = Join-Path $current 'berth.exe'
@@ -293,6 +318,10 @@ try {
     }
 
     Push-Location $src
+    # Child processes inherit a lowered priority, so it is restored before the app is launched.
+    $self = Get-Process -Id $PID
+    $priority = $self.PriorityClass
+    $self.PriorityClass = 'BelowNormal'
     try {
         Set-Step 'deps'
         Invoke-Logged 'pnpm' @('install', '--frozen-lockfile', '--config.confirmModulesPurge=false')
@@ -319,6 +348,7 @@ try {
             Invoke-Logged 'cargo' @('build', '--release', '--locked', '-p', 'berth')
         }
     } finally {
+        $self.PriorityClass = $priority
         Pop-Location
     }
 
