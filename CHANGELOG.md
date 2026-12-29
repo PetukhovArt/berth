@@ -12,6 +12,7 @@
 - Fixed the Orchestrator button and model menu showing the general effort instead of the selected planner effort.
 - Fixed Architecture opening Stratum in module view instead of showing the changes in the selected merge request.
 - Fixed session search missing ended sessions, full session names in work items and sessions outside the selected workspace.
+- Fixed project names getting clipped in the one-line-per-project tab layout.
 
 ## 0.31.0 (2026-12-28)
 

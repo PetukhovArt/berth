@@ -102,7 +102,9 @@ function create(projectId: string) {
 <template>
   <div ref="rowsEl" class="rows" data-testid="project-tab-rows">
     <div v-for="row in rows" :key="row.key" class="row" :data-current="row.current" data-testid="project-tab-row">
-      <span v-tooltip="row.label" class="project vr-truncate">{{ row.label }}</span>
+      <span v-tooltip="row.label" class="project" :data-label="row.label">
+        <span>{{ row.label }}</span>
+      </span>
       <div class="items" role="tablist" @wheel="scrollRow">
         <div v-for="panel in row.items" :key="panel.id" class="item" role="tab" tabindex="0" :aria-selected="panel.id === activeId" :data-active="panel.id === activeId" @click="panel.api.setActive()" @keydown.enter.self.prevent="panel.api.setActive()" @keydown.space.self.prevent="panel.api.setActive()">
           <DockTab :panel="panel.api" :active="panel.id === activeId" />
@@ -117,6 +119,8 @@ function create(projectId: string) {
 
 <style scoped>
 .rows {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
   flex: none;
   font-size: var(--vr-font-size-xs);
   background: var(--vr-color-surface-muted);
@@ -124,9 +128,10 @@ function create(projectId: string) {
 }
 
 .row {
-  display: flex;
-  align-items: stretch;
-  height: 26px;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  min-height: 26px;
   min-width: 0;
 }
 
@@ -135,12 +140,22 @@ function create(projectId: string) {
 }
 
 .project {
-  display: flex;
-  flex: none;
+  display: grid;
   align-items: center;
-  width: 96px;
+  overflow-wrap: anywhere;
   padding: 0 var(--vr-space-3);
   color: var(--vr-color-text-muted);
+}
+
+.project > span,
+.project::before {
+  grid-area: 1 / 1;
+}
+
+.project::before {
+  content: attr(data-label);
+  visibility: hidden;
+  font-weight: 600;
 }
 
 .row[data-current='true'] .project {
@@ -150,7 +165,6 @@ function create(projectId: string) {
 
 .items {
   display: flex;
-  flex: 1;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
