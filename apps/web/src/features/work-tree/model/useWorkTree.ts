@@ -261,8 +261,9 @@ function createWorkTree(scope: Scope) {
   }, DAY_CHECK_MS);
   scope.add(() => clearInterval(dayTimer));
 
+  const directory = computed(() => buildTree(sources.value, activeTab.value, treeQuery.value, false, today.value));
   const nodes = computed(() => {
-    const tree = buildTree(sources.value, activeTab.value, treeQuery.value, false, today.value);
+    const tree = directory.value;
     return activeTab.value === 'sessions' ? projectSessionView(tree, states.value, activeSessionView.value, sessionLayout.value, sessionFilters.value, today.value, !!treeQuery.value.trim(), projection.value) : tree;
   });
   const workspaceTree = computed(() => buildTree(sources.value, 'sessions', '', false, today.value, true));
@@ -301,7 +302,7 @@ function createWorkTree(scope: Scope) {
     else await inbox.load();
   }
 
-  return { berth, nodes, focusRows, pinnedRows, workspaceRows, workspaceCounts, all, tabs, activeTab, failures, retryConnector };
+  return { berth, directory, nodes, focusRows, pinnedRows, workspaceRows, workspaceCounts, all, tabs, activeTab, failures, retryConnector };
 }
 
 type WorkTree = ReturnType<typeof createWorkTree>;

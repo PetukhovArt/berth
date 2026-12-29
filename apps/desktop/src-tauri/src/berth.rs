@@ -1111,6 +1111,9 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::EnterWorktree { req_id, .. }
         | ClientRequest::EnterProject { req_id, .. }
         | ClientRequest::SpawnSiblingAgent { req_id, .. }
+        | ClientRequest::SpawnSiblingChat { req_id, .. }
+        | ClientRequest::InspectSession { req_id, .. }
+        | ClientRequest::QueueAcpPrompt { req_id, .. }
         | ClientRequest::EndSelf { req_id, .. }
         | ClientRequest::EndAgent { req_id, .. }
         | ClientRequest::ArchiveAgent { req_id, .. }
@@ -1249,7 +1252,8 @@ async fn handshake() -> Result<(Stream, u32), Failure> {
         Err(Failure::Incompatible(protocol))
             if matches!(
                 protocol,
-                SCOPED_CHANNEL_PROTOCOL_VERSION
+                ORIGIN_PROTOCOL_VERSION
+                    | SCOPED_CHANNEL_PROTOCOL_VERSION
                     | AGENT_CHANNEL_KEYS_PROTOCOL_VERSION
                     | PROFILE_HANDOFF_PROTOCOL_VERSION
                     | HISTORY_PROTOCOL_VERSION

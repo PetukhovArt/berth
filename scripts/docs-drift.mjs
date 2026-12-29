@@ -19,7 +19,7 @@ const codeOf = (markdown) => {
 
 export const mentionedCommands = (markdown) =>
   codeOf(markdown).flatMap((code) =>
-    [...code.matchAll(/(?:^|[\s"'(])berth((?: [a-z][a-z0-9-]*){1,2})/g)].map((match) => match[1].trim().split(' ')),
+    [...code.replaceAll("berth queue <session> ", "berth queue ").matchAll(/(?:^|[\s"'(])berth((?: [a-z][a-z0-9-]*){1,2})/g)].map((match) => match[1].trim().split(' ')),
   );
 
 export const documentedKeys = (markdown) => {

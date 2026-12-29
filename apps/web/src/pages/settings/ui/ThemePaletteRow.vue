@@ -208,7 +208,7 @@ function download() {
     <template #meta>
       <VMessage v-if="notice && !shown" :severity="notice === 'settings.palette.storageError' ? 'error' : 'success'">{{ t(notice) }}</VMessage>
     </template>
-    <VSelect :model-value="paletteKey(activePalette.name)" :options="paletteOptions" option-label="label" option-value="value" input-id="settings-palette-select" :aria-label="t('settings.palette.title')" data-testid="theme-palette-select" @update:model-value="select" />
+    <VSelect class="vr-wrap-select" :model-value="paletteKey(activePalette.name)" :options="paletteOptions" option-label="label" option-value="value" input-id="settings-palette-select" :aria-label="t('settings.palette.title')" data-testid="theme-palette-select" @update:model-value="select" />
     <VButton :label="t('settings.palette.edit')" size="small" severity="secondary" data-testid="theme-palette-edit" @click="edit">
       <template #icon><Palette :size="14" /></template>
     </VButton>
@@ -240,12 +240,12 @@ function download() {
                 <div class="mock-sidebar"><b>{{ t('settings.category.sessions') }}</b><span>berth</span><strong>my-app</strong><span class="mock-status">● <i>●</i> <em>●</em></span></div>
                 <div class="mock-chat">
                   <p class="mock-user">{{ t('settings.palette.previewUser') }}</p>
-                  <RichContent class="mock-assistant" :markdown="t('settings.palette.previewAgent') + '\n\n[' + t('settings.palette.previewLink') + '](#preview)\n\n```ts\nconst theme = getActiveTheme();\n```'" />
+                  <RichContent class="mock-assistant" :markdown="t('settings.palette.previewAgent') + '\n\n[' + t('settings.palette.previewLink') + '](#preview)\n\n```ts\ngetTheme();\n```'" />
                   <p class="mock-input">{{ t('settings.palette.previewComposer') }}</p>
                 </div>
               </div>
               <div class="checks" :aria-label="t('settings.palette.contrast')">
-                <span v-for="ratio in ratios" :key="ratio.text" :data-low="ratio.value < 4.5">{{ labelOf(ratio.text) }} {{ ratio.value.toFixed(1) }}:1<span v-if="ratio.value < 4.5"> · {{ t('settings.palette.low') }}</span></span>
+                <span v-for="ratio in ratios" :key="ratio.text" :data-low="ratio.value < 4.5">{{ labelOf(ratio.text) }} <span>{{ ratio.value.toFixed(1) }}:1<span v-if="ratio.value < 4.5"> {{ t('settings.palette.low') }}</span></span></span>
               </div>
             </div>
           </div>
@@ -272,10 +272,10 @@ function download() {
 .editor { display: grid; gap: var(--vr-space-3); }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--vr-space-3); }
 .fields { display: flex; flex-direction: column; min-width: 0; max-height: 47vh; gap: var(--vr-space-1); overflow-y: auto; padding: var(--vr-space-1); }
-.color-row { display: grid; grid-template-columns: minmax(0, 1fr) 2rem 5.2rem 2rem; align-items: center; gap: var(--vr-space-1); min-height: 2rem; }
-.color-row label { font-size: var(--vr-font-size-xs); }
+.color-row { display: grid; grid-template-columns: minmax(0, 1fr) 2rem 6.25rem auto; align-items: center; gap: var(--vr-space-1); flex: none; }
+.color-row label { font-size: var(--vr-font-size-xs); overflow-wrap: anywhere; }
 .swatch { width: 100%; padding: 2px; min-height: 1.7rem; }
-.hex { font-family: var(--vr-font-mono); width: 100%; font-size: var(--vr-font-size-xs); }
+.color-row .hex { font-family: var(--vr-font-mono); width: 100%; font-size: var(--vr-font-size-xs); }
 .group-title, .example h3 { margin: 0 0 var(--vr-space-1); color: var(--vr-color-text-muted); font-weight: 600; font-size: var(--vr-font-size-xs); }
 .preview { display: grid; grid-template-columns: minmax(4.5rem, 24%) minmax(0, 1fr); min-height: 11rem; overflow: hidden; border: 1px solid var(--vr-theme-border, var(--vr-color-border-strong)); border-radius: var(--vr-radius-md); color: var(--vr-theme-chat-text, var(--vr-color-text)); background: var(--vr-theme-chat-bg, var(--vr-color-surface)); font-size: var(--vr-font-size-xs); }
 .mock-sidebar { display: flex; flex-direction: column; gap: var(--vr-space-1); padding: var(--vr-space-2); color: var(--vr-theme-sidebar-text, var(--vr-color-text)); background: var(--vr-theme-sidebar, var(--vr-color-surface)); border-right: 1px solid var(--vr-theme-border, var(--vr-color-border)); overflow-wrap: anywhere; }
@@ -283,13 +283,13 @@ function download() {
 .mock-status { color: var(--vr-theme-success, var(--vr-color-success)); }
 .mock-status i { color: var(--vr-theme-warning, var(--vr-color-conflict)); }
 .mock-status em { color: var(--vr-theme-error, var(--vr-color-danger)); }
-.mock-chat { display: grid; min-width: 0; align-content: start; padding: var(--vr-space-2); gap: var(--vr-space-2); }
+.mock-chat { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; padding: var(--vr-space-2); gap: var(--vr-space-2); }
 .mock-chat p { margin: 0; }
 .mock-user { justify-self: end; padding: var(--vr-space-1) var(--vr-space-2); border-radius: var(--vr-radius-md); background: var(--vr-theme-message-bg, var(--vr-color-surface-muted)); color: var(--vr-theme-message-text, var(--vr-theme-chat-text, var(--vr-color-text))); }
 .mock-assistant { --rc-chat-text: var(--vr-theme-assistant-text, var(--vr-theme-chat-text)); --rc-chat-link: var(--vr-theme-link); --rc-chat-code-bg: var(--vr-theme-code-bg); --rc-chat-code-text: var(--vr-theme-code-text); }
 .mock-input { padding: var(--vr-space-1) var(--vr-space-2); border: 1px solid var(--vr-theme-accent, var(--vr-color-focus)); border-radius: var(--vr-radius-md); color: var(--vr-theme-muted-text, var(--vr-color-text-muted)); background: var(--vr-theme-composer, var(--vr-color-surface)); }
-.checks { display: flex; flex-wrap: wrap; gap: var(--vr-space-1); padding-top: var(--vr-space-2); font-size: var(--vr-font-size-2xs); color: var(--vr-color-text-muted); }
-.checks > span { border: 1px solid var(--vr-color-border); border-radius: var(--vr-radius-chip); padding-inline: var(--vr-space-1); }
+.checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--vr-space-1) var(--vr-space-4); padding-top: var(--vr-space-2); font-size: var(--vr-font-size-xs); color: var(--vr-color-text-muted); }
+.checks > span { display: flex; justify-content: space-between; gap: var(--vr-space-2); font-variant-numeric: tabular-nums; }
 .checks [data-low='true'] { color: var(--vr-color-conflict); }
 .import { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-1); font-size: var(--vr-font-size-xs); }
 .import :deep(input) { max-width: 13rem; }

@@ -33,7 +33,12 @@ impl Transcript {
 
     pub fn push(&mut self, item: AcpItem) -> Vec<AcpItemAt> {
         let mut out = self.flush();
-        self.open = None;
+        if !matches!(
+            self.open.as_ref().map(|text| &text.kind),
+            Some(TextKind::Assistant(Some(_)))
+        ) {
+            self.open = None;
+        }
         out.push(AcpItemAt {
             seq: self.next_seq(),
             item,
@@ -148,7 +153,7 @@ fn open_item(open: &OpenText) -> AcpItemAt {
                 attachments: Vec::new(),
                 rewind: None,
             },
-            TextKind::Assistant => AcpItem::Assistant { text },
+            TextKind::Assistant(_) => AcpItem::Assistant { text },
             TextKind::Thought => AcpItem::Thought { text },
         },
     }
@@ -159,7 +164,59 @@ mod tests {
     use super::*;
 
     fn chunk(text: &str) -> Update {
-        Update::Text(TextKind::Assistant, text.into())
+        Update::Text(TextKind::Assistant(None), text.into())
+    }
+
+    #[test]
+    fn identified_answer_keeps_its_place_across_notices_tools_and_steering() {
+        let delta = |id: &str, text: &str| {
+            super::super::map::session_update(&serde_json::json!({"update": {
+                "sessionUpdate": "agent_message_chunk", "messageId": id,
+                "content": {"type": "text", "text": text}
+            }}))
+        };
+        let mut t = Transcript::after(0);
+        let now = Instant::now();
+        let mut rows = std::collections::BTreeMap::new();
+        let mut save = |changes: Vec<AcpItemAt>| {
+            rows.extend(changes.into_iter().map(|row| (row.seq, row.item)));
+        };
+        save(t.apply(delta("a", "сочет"), now, ReadAt::now()));
+        save(t.push(AcpItem::Notice {
+            text: "Renamed".into(),
+            diagnostic: None,
+        }));
+        save(t.apply(
+            Update::Tool(ToolPatch {
+                id: "cmd".into(),
+                ..Default::default()
+            }),
+            now,
+            ReadAt::now(),
+        ));
+        save(t.push(AcpItem::User {
+            text: "more".into(),
+            attachments: Vec::new(),
+            rewind: None,
+        }));
+        save(t.apply(delta("a", "ание"), now, ReadAt::now()));
+        save(t.apply(delta("b", "next"), now, ReadAt::now()));
+        save(t.flush());
+        assert_eq!(
+            rows[&1],
+            AcpItem::Assistant {
+                text: "сочетание".into()
+            }
+        );
+        assert!(matches!(rows[&2], AcpItem::Notice { .. }));
+        assert!(matches!(rows[&3], AcpItem::Tool(_)));
+        assert!(matches!(rows[&4], AcpItem::User { .. }));
+        assert_eq!(
+            rows[&5],
+            AcpItem::Assistant {
+                text: "next".into()
+            }
+        );
     }
 
     #[test]

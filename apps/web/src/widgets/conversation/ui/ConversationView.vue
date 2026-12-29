@@ -4,7 +4,8 @@ import type { DockviewPanelApi } from 'dockview-vue';
 import { Bot, Check, Copy, FolderOpen, GitBranch, Play, SquareTerminal, TriangleAlert } from '../../../shared/ui/icons';
 import { VButton, VMessage, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { copyText } from '../../../shared/lib/atlassian';
-import { acpRewind, acpSlashCommands, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, clearRestored, holdRestored, restoredPrompts, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
+import { profileFamily } from '../../../shared/api/providers';
+import { acpRewind, acpSlashCommands, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, clearRestored, holdRestored, restoredPrompts, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource, type Subagent } from '../../../entities/session';
 import { inboxChatReturn, useInboxChatContext } from '../../../features/attention';
 import { isAvailable, showViewInActivePanel, worktreeOf } from '../../../features/session-view-switch';
 import { cleanLinkText, openLink, parseLinkHref } from '../../../features/open-link';
@@ -13,7 +14,7 @@ import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { agentLogFor } from '../../../shared/model/agentLog';
 import { view } from '../../../shared/model/nav';
-import { chatBlocks, type ChatBlock } from '../model/chatBlocks';
+import { chatBlocks } from '../model/chatBlocks';
 import { composerDraftFor } from '../model/composerDrafts';
 import { chatFocusMode, setChatFocusMode } from '../model/chatFocus';
 import { sessionActivities } from '../model/sessionActivities';
@@ -150,6 +151,8 @@ const agentLabel = computed(() => {
   if (own) {
     const provider = isChat(own) ? own.acp_provider : null;
     if (!provider) return AGENT_KIND_LABEL[own.kind];
+    const family = profileFamily(provider);
+    if (family) return AGENT_KIND_LABEL[family];
     return Object.entries(AGENT_KIND_LABEL).find(([kind]) => kind === provider)?.[1] ?? provider;
   }
   return harness.value ? t(`workbench.external.harness.${harness.value}`) : AGENT_KIND_LABEL.acp;
@@ -157,22 +160,31 @@ const agentLabel = computed(() => {
 const feedHarness = computed(() => agent.value?.acp_provider ?? agent.value?.kind ?? harness.value);
 const roster = computed(() => deriveSubagents(messages.value, live.value));
 const activities = computed(() => sessionActivities(messages.value, live.value));
-const runningAgents = computed(() => roster.value.all.filter((agent) => agent.state === 'running'));
+const runningAgents = computed<Subagent[]>(() => {
+  if (!acp) return roster.value.all.filter((agent) => agent.state === 'running');
+  if (!sessionState.value?.alive) return [];
+  return Object.entries(acp.session.value?.subagents ?? {}).map(([callId, child]) => ({
+    callId, description: child.group ? t('chat.subagents.batch') : child.name,
+    kind: child.role, group: child.group, model: null, background: true,
+    startedAt: null, turn: 0, state: 'running',
+  }));
+});
 const activityCount = computed(() => runningAgents.value.length + activities.value.length);
 const activityTarget = computed(() => phone.value && props.panelId && activityCount.value > 0 && panelVisible.value
   ? `[data-activity-panel="${encodeURIComponent(props.panelId)}"]` : null);
+const activityLabel = computed(() => {
+  if (activities.value.length) return t('chat.childActivities.toggle');
+  if (runningAgents.value.every(agent => agent.group)) return t('chat.subagents.batches');
+  if (runningAgents.value.some(agent => agent.group)) return t('chat.childActivities.toggle');
+  return t('chat.childActivities.subagents');
+});
 const activityOpen = shallowRef(false);
 watch(activityTarget, (shown) => {
   if (!shown) activityOpen.value = false;
 });
 const blocks = computed(() => {
-  const ordered = chatBlocks(messages.value, { focusMode: chatFocusMode.value });
-  const rows = ordered.filter((block) => block.type !== 'subagents');
-  if (!activityCount.value || activityTarget.value) return rows;
-  const agentGroup = ordered.findLastIndex((block) => block.type === 'subagents');
-  const at = agentGroup === -1 ? rows.length : ordered.slice(0, agentGroup).filter((block) => block.type !== 'subagents').length;
-  const card: ChatBlock = { type: 'child-activities', key: 'child-activities', callIds: runningAgents.value.map((agent) => agent.callId) };
-  return [...rows.slice(0, at), card, ...rows.slice(at)];
+  const ordered = chatBlocks(messages.value, { focusMode: chatFocusMode.value, separateAnswers: agent.value?.kind === 'codex' });
+  return ordered.filter((block) => block.type !== 'subagents');
 });
 const promptCount = computed(() => blocks.value.filter((block) => block.type === 'prompt').length);
 const hiddenThoughtCount = computed(() =>
@@ -243,7 +255,7 @@ const slashSource = computed<SlashSource | null>(() => {
   if (acp) {
     const provider = agent.value?.acp_provider ?? agent.value?.kind ?? null;
     const activeHarness: Harness | null = provider === 'claude' || provider === 'codex' || provider === 'grok' || provider === 'antigravity' ? provider : harness.value;
-    return { acpAgent: props.sessionId, commands: acpSlashCommands(acp.session.value?.commands ?? []), harness: activeHarness, cwd: root.value };
+    return { acpAgent: props.sessionId, commands: acpSlashCommands(acp.session.value?.commands ?? [], activeHarness), harness: activeHarness, cwd: root.value };
   }
   return harness.value && root.value ? { harness: harness.value, cwd: root.value } : null;
 });
@@ -923,7 +935,7 @@ onBeforeUnmount(() => {
               <span v-if="historyPaging" class="history-sr" role="status">{{ t('chat.history.loading') }}</span>
               <VMessage v-if="acp.pageError.value && !acp.hasNewer.value" severity="error" role="alert">{{ acp.pageError.value }}</VMessage>
             </div>
-            <ChatFeed ref="feed" class="column" :blocks="blocks" :render-all="find.open.value && !acp" :stick-to-end="canFollowEnd() && (jumpingToLatest || !!tabReading || !latest.away.value)" :detail-text="acp?.detailText" :detail-focus="detailFocus" @detail-ready="detailReady" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :activities="activities" :now="now" :subagents-openable="!!harness" :found="found" :find-thought="findThought" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
+            <ChatFeed ref="feed" class="column" :blocks="blocks" :render-all="find.open.value && !acp" :stick-to-end="canFollowEnd() && (jumpingToLatest || !!tabReading || !latest.away.value)" :detail-text="acp?.detailText" :detail-focus="detailFocus" @detail-ready="detailReady" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :now="now" :subagents-openable="!!harness" :found="found" :find-thought="findThought" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
             <div v-if="acp?.hasNewer.value" class="column history-control">
               <VButton size="small" severity="secondary" text :label="t('chat.history.newer')" :aria-disabled="historyPaging" data-testid="chat-newer" @click="loadAdjacent('newer', $event)" />
               <VMessage v-if="acp.pageError.value" severity="error" role="alert">{{ acp.pageError.value }}</VMessage>
@@ -932,13 +944,14 @@ onBeforeUnmount(() => {
         </div>
         <JumpToLatest v-if="latest.away.value || acp?.hasNewer.value" :unseen="latest.unseen.value" @jump="jumpToLatest" />
       </div>
+      <SubagentGroup v-if="activityCount && !phone" class="column active-tasks" :label="activityLabel" :agents="runningAgents" :activities="activities" :now="now" :openable="!!harness" @open="openSubagent" />
       <FeedbackCard v-if="terminal && request" class="column" :session="terminal" :request="request" :agent-label="agentLabel" :place="place" :questions="acp?.session.value?.caps.questions" :panel-id="panelId" @resolved="noteResolved" />
       <ChatFindBar v-if="find.open.value" ref="findBar" v-model="find.query.value" :index="find.index.value" :total="find.total.value" :searching="find.searching.value" :error="find.error.value" :matching-messages="!!acp" @step="find.step" @close="find.hide" />
       <Teleport v-if="activityTarget && !opened" defer :to="activityTarget">
-        <VButton class="activity-count" text severity="secondary" :aria-label="t('chat.childActivities.group', { count: activityCount })" aria-haspopup="dialog" :aria-expanded="activityOpen" data-testid="session-activity-count" @pointerdown.prevent @click="activityOpen = true">
+        <VButton class="activity-count" text severity="secondary" :aria-label="activityLabel + ' ' + activityCount" aria-haspopup="dialog" :aria-expanded="activityOpen" data-testid="session-activity-count" @pointerdown.prevent @click="activityOpen = true">
           <Bot :size="17" />{{ activityCount }}
         </VButton>
-        <PhoneSheet v-model="activityOpen" :label="t('chat.childActivities.toggle')" :title="t('chat.childActivities.toggle')" close-testid="session-activity-close">
+        <PhoneSheet v-model="activityOpen" :label="activityLabel" :title="activityLabel" close-testid="session-activity-close">
           <SubagentGroup :agents="runningAgents" :activities="activities" :now="now" :openable="!!harness" sheet @open="openSubagent" />
         </PhoneSheet>
       </Teleport>
@@ -1040,6 +1053,13 @@ onBeforeUnmount(() => {
 
 .hint {
   color: var(--vr-color-text-muted);
+}
+
+.active-tasks {
+  flex: none;
+  max-height: 30%;
+  margin-bottom: var(--vr-space-2);
+  overflow-y: auto;
 }
 
 .activity-count {

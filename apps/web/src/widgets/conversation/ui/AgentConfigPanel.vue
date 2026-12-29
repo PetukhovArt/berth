@@ -148,7 +148,6 @@ defineExpose({ open });
   font-size: var(--vr-font-size-xs);
   font-weight: 600;
   color: var(--vr-color-text-muted);
-  text-transform: uppercase;
 }
 
 .gap {

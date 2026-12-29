@@ -3,7 +3,7 @@ import type { SubagentFacts } from './shellTags';
 import { isPrompt } from './transcriptLinks';
 
 export type SubagentState = 'running' | 'done' | 'failed' | 'stopped';
-type Launch = { callId: string; description: string; kind: string | null; model: string | null; background: boolean; startedAt: number | null; turn: number };
+type Launch = { group?: boolean; callId: string; description: string; kind: string | null; model: string | null; background: boolean; startedAt: number | null; turn: number };
 export type Subagent = Launch & ({ state: 'running' } | { state: Exclude<SubagentState, 'running'>; endedAt: number | null });
 type SubagentRoster = { all: Subagent[]; current: Subagent[] };
 type SubagentCounts = Record<SubagentState, number>;

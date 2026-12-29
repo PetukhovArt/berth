@@ -1,6 +1,6 @@
 export const search = {
   title: 'Search',
-  placeholder: 'Search sessions, merge requests, tasks, files, actions and conversations',
+  placeholder: 'What are you looking for?',
   query: 'Search query',
   scopeLabel: 'Search in',
   scope: {
@@ -9,14 +9,14 @@ export const search = {
     mr: 'Merge requests',
     tasks: 'Tasks',
     messages: 'Conversations',
-    channels: 'Loaded Hub channels',
+    channels: 'Channels',
     files: 'Files',
     actions: 'Actions',
   },
   channelsGroup: 'Loaded Hub channels',
-  openChannelsOnly: 'Searches messages loaded in memory from Hub channels. Unloaded and local-only channels are not included.',
+  openChannelsOnly: 'Only loaded messages from Hub channels are searchable.',
   allResults: 'Open in Search',
-  hint: 'Type to search sessions, merge requests, tasks, files, actions, loaded Hub channels and the text of Claude and Codex conversations.',
+  hint: 'Enter a query or choose where to search.',
   minChars: 'Add a word of at least {count} characters to search conversation text.',
   searching: 'Searching conversations…',
   indexing: 'Indexed {indexed} of {total} conversations. Results may be incomplete.',
@@ -24,7 +24,6 @@ export const search = {
   failed: 'Could not search conversation text: {message}',
   empty: {
     title: 'No results for “{query}”',
-    hint: 'Searches sessions, merge requests, tasks, files, actions, loaded Hub channels and conversation text (words of {count} characters or more).',
     everywhere: 'Search everywhere',
     clear: 'Clear',
   },

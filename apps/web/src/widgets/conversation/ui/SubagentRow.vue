@@ -26,7 +26,7 @@ function openWithArrow(event: KeyboardEvent) {
     <template #leading><component :is="ICONS[agent.state]" :size="14" class="mark" /></template>
     <span class="text">
       <span class="name vr-truncate" data-testid="subagent-row-name">{{ agent.description }}</span>
-      <span class="meta">
+      <span v-if="!agent.group && agent.kind !== agent.description" class="meta">
         <span class="kind">{{ agent.kind ?? t('chat.subagents.noType') }}</span>
         <span v-if="agent.model" class="model">{{ modelLabel(agent.model) }}</span>
       </span>

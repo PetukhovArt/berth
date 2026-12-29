@@ -38,6 +38,7 @@ pub struct StartRequest {
     pub worktree: Option<String>,
     pub base: Option<String>,
     pub kind: Option<AgentKind>,
+    pub profile: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub backend: Option<Backend>,
@@ -328,10 +329,25 @@ async fn open_workspace_worktree(
     })
 }
 
-pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
+fn validate_start(req: &StartRequest) -> Result<&str> {
     let prompt = req.prompt.trim();
     if prompt.is_empty() {
         bail!("the prompt is empty: the new session needs a task to start on");
+    }
+    if let Some(profile) = &req.profile {
+        if profile.trim().is_empty() {
+            bail!("a profile ID or name is required");
+        }
+        if req.backend == Some(Backend::Terminal) || req.definition.is_some() {
+            bail!("a profile requires a chat without a Definition");
+        }
+        if req
+            .access
+            .as_deref()
+            .is_some_and(|access| access != "personal")
+        {
+            bail!("an explicit profile requires personal access");
+        }
     }
     let overrides =
         req.kind.is_some() || req.model.is_some() || req.effort.is_some() || req.backend.is_some();
@@ -341,7 +357,16 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
     if req.definition.is_some() && req.access.is_some() {
         bail!("a session started from a Definition takes the Workspace's default account: leave out access");
     }
+    Ok(prompt)
+}
+
+pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
+    let prompt = validate_start(req)?;
     let mut conn = connect_or_spawn().await?;
+    let provider = match &req.profile {
+        Some(profile) => Some(crate::routing::launch_profile(&mut conn, profile, req.kind).await?),
+        None => None,
+    };
     let s = snapshot(&mut conn).await?;
     let dir = local_dir(&req.project).ok();
     let target = resolve_project(
@@ -376,18 +401,22 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
             prompt: starting_prompt,
             auto_title,
         }
-    } else if req.backend == Some(Backend::Chat) {
+    } else if provider.is_some() || req.backend == Some(Backend::Chat) {
         ClientRequest::CreateAcpAgent {
             creation_source: req.creation_source,
             req_id: AGENT_REQ,
             worktree: place.worktree.clone(),
             name,
-            provider: kind.as_str().to_string(),
+            provider: provider.unwrap_or_else(|| kind.as_str().to_string()),
             auto_title,
             model: req.model.clone(),
             effort: req.effort.clone(),
             starting_prompt,
-            access: req.access.clone(),
+            access: req
+                .profile
+                .as_ref()
+                .map(|_| "personal".to_owned())
+                .or_else(|| req.access.clone()),
         }
     } else {
         ClientRequest::CreateAgent {
@@ -445,6 +474,63 @@ mod tests {
     use super::*;
     use berth_core::{AgentId, AgentStatus, Backend, WorkspaceId};
     use std::path::PathBuf;
+
+    #[test]
+    fn profile_flags_require_local_chat_and_preserve_spawn_json() {
+        use clap::Parser;
+        let start = ["berth", "start", "repo", "task", "--profile", "Work"];
+        for extra in [
+            &["--terminal"][..],
+            &["--definition", "personal/fixer"],
+            &["--on", "other"],
+            &["--label", "gpu"],
+            &["--isolation", "sandbox"],
+        ] {
+            let result = crate::Cli::try_parse_from(start.into_iter().chain(extra.iter().copied()));
+            assert!(
+                matches!(result, Err(error) if error.kind() == clap::error::ErrorKind::ArgumentConflict)
+            );
+        }
+        let cli =
+            crate::Cli::try_parse_from(start.into_iter().chain(["--kind", "claude", "--chat"]))
+                .unwrap();
+        let Some(crate::Command::Start(args)) = cli.command else {
+            panic!("expected start");
+        };
+        assert_eq!(args.profile.as_deref(), Some("Work"));
+        assert_eq!(args.kind, Some(AgentKind::Claude));
+        assert!(args.chat);
+        let cli = crate::Cli::try_parse_from([
+            "berth",
+            "spawn",
+            "task",
+            "--profile",
+            "Work",
+            "--kind",
+            "claude",
+            "--json",
+        ])
+        .unwrap();
+        assert!(cli.json);
+        assert!(matches!(cli.command, Some(crate::Command::Spawn {
+            profile: Some(name), kind: Some(AgentKind::Claude), ..
+        }) if name == "Work"));
+    }
+
+    #[test]
+    fn incompatible_profile_access_is_rejected_before_worktree_creation() {
+        let request = StartRequest {
+            prompt: "task".into(),
+            profile: Some("Work".into()),
+            worktree: Some("feature".into()),
+            access: Some("shared-account".into()),
+            ..Default::default()
+        };
+        assert!(validate_start(&request)
+            .unwrap_err()
+            .to_string()
+            .contains("personal access"));
+    }
 
     fn workspace(id: &str, name: &str) -> Workspace {
         Workspace {

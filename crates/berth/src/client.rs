@@ -363,13 +363,13 @@ async fn rename_current_agent(title: &str, mode: RenameMode, json: bool) -> Resu
 /// What this prints is read by the model that ran it, so it says what
 /// happened and that this session carries on. A daemon-side refusal (a
 /// blank task, a missing CLI) is a nonzero exit the model reports.
-async fn spawn_sibling_for_current_agent(
+pub(crate) async fn spawn_sibling_for_current_agent(
     task: &str,
     kind: Option<AgentKind>,
+    profile: Option<String>,
     worktree: Option<String>,
     base: Option<String>,
-    json: bool,
-) -> Result<()> {
+) -> Result<(AgentId, String)> {
     let agent_id = current_agent_id("spawn")?;
     let task = task.trim();
     if task.is_empty() {
@@ -387,7 +387,6 @@ async fn spawn_sibling_for_current_agent(
             branch => Some(berth_core::SpawnWorktree { branch, base }),
         },
     };
-    let branch = worktree.as_ref().map(|w| w.branch.clone());
     let place = match &worktree {
         Some(w) => format!("the worktree \"{}\"", w.branch),
         None => "this worktree".to_string(),
@@ -397,38 +396,27 @@ async fn spawn_sibling_for_current_agent(
     };
     let mut conn = handshake(stream).await?;
     let req_id = ONE_SHOT_REQ_ID;
-    write_frame(
-        &mut conn.stream,
-        &ClientRequest::SpawnSiblingAgent {
+    let request = match profile {
+        Some(profile) => ClientRequest::SpawnSiblingChat {
+            req_id,
+            id: AgentId(agent_id),
+            provider: crate::routing::launch_profile(&mut conn, &profile, kind).await?,
+            starting_prompt: task.to_string(),
+            worktree,
+        },
+        None => ClientRequest::SpawnSiblingAgent {
             req_id,
             id: AgentId(agent_id),
             kind,
             starting_prompt: task.to_string(),
             worktree,
         },
-    )
-    .await?;
-    let created = await_created(&mut conn, req_id).await?;
-    if json {
-        let session = created.map(|entity| match entity {
-            EntityId::Agent(id) => id.0,
-            EntityId::Terminal(id) => id.0,
-            EntityId::Project(id) => id.0,
-            EntityId::Worktree(id) => id.0,
-            EntityId::Workspace(id) => id.0,
-        });
-        println!(
-            "{}",
-            serde_json::json!({ "ok": true, "session": session, "worktree": branch })
-        );
-    } else {
-        let harness = kind.map(|k| format!("{} ", k.as_str())).unwrap_or_default();
-        println!(
-            "started a new {harness}session in {place}; it is working on that task now and \
-             shows in the sessions list. This session is unaffected — carry on."
-        );
-    }
-    Ok(())
+    };
+    write_frame(&mut conn.stream, &request).await?;
+    let Some(EntityId::Agent(id)) = await_created(&mut conn, req_id).await? else {
+        bail!("daemon did not return the new session id");
+    };
+    Ok((id, place))
 }
 
 /// CLI: `berth worktree [name] [--base <ref>]` from inside an agent
@@ -1066,13 +1054,27 @@ pub fn run_end(session: Option<String>, json: bool) -> Result<()> {
 pub fn run_spawn(
     task: String,
     kind: Option<AgentKind>,
+    profile: Option<String>,
     worktree: Option<String>,
     base: Option<String>,
     json: bool,
 ) -> Result<()> {
-    runtime()?.block_on(spawn_sibling_for_current_agent(
-        &task, kind, worktree, base, json,
-    ))
+    let branch = worktree.as_deref().map(berth_core::branch_name::slugify);
+    let result = runtime()?.block_on(spawn_sibling_for_current_agent(
+        &task, kind, profile, worktree, base,
+    ));
+    if json {
+        return crate::sessions::finish(
+            result.map(|(id, _)| serde_json::json!({"ok":true,"session":id,"worktree":branch})),
+        );
+    }
+    let (_, place) = result?;
+    let harness = kind.map(|k| format!("{} ", k.as_str())).unwrap_or_default();
+    println!(
+        "started a new {harness}session in {place}; it is working on that task now and \
+         shows in the sessions list. This session is unaffected — carry on."
+    );
+    Ok(())
 }
 
 /// `berth add <dir>` and bare `berth <dir>` (see `add_project`).

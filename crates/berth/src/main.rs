@@ -3,13 +3,16 @@ mod apps;
 mod blueprint;
 mod channel;
 mod client;
+mod control;
 mod definitions;
+mod diagnostics;
 mod factory_review;
 mod help;
 mod hub_sign_in;
 mod machines;
 mod machines_add;
 mod mcp;
+mod monitor;
 mod org;
 mod resume;
 mod routing;
@@ -66,6 +69,111 @@ impl From<TargetArgs> for triggers::TriggerTargetArgs {
     }
 }
 
+#[derive(clap::Args)]
+struct StartArgs {
+    #[arg(help = "Project name, its repo directory or one of its worktree directories")]
+    project: String,
+    #[arg(required = true, num_args = 1.., help = "The task the session starts on; multiple words need no quotes")]
+    prompt: Vec<String>,
+    #[arg(
+        long,
+        value_name = "BRANCH",
+        help = "Start in this branch's worktree, creating the branch and worktree when there is none"
+    )]
+    worktree: Option<String>,
+    #[arg(
+        long,
+        value_name = "REF",
+        requires = "worktree",
+        help = "Start point for a new --worktree branch (default: worktree_base in config.json, else develop, main or master)"
+    )]
+    base: Option<String>,
+    #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "Harness: claude, codex, grok or antigravity (default: the calling session's, else claude)")]
+    kind: Option<berth_core::AgentKind>,
+    #[arg(
+        long,
+        conflicts_with_all = ["terminal", "definition", "on", "label", "isolation", "sandbox"],
+        help = "Start a local chat with this profile ID or unique name from 'berth profiles'"
+    )]
+    profile: Option<String>,
+    #[arg(long, help = "Model the agent starts with (default: the agent's own)")]
+    model: Option<String>,
+    #[arg(
+        long,
+        help = "Reasoning effort the agent starts with (default: the agent's own)"
+    )]
+    effort: Option<String>,
+    #[arg(long, conflicts_with = "terminal", help = "Start a chat session")]
+    chat: bool,
+    #[arg(
+        long,
+        conflicts_with = "chat",
+        help = "Start a terminal session instead of a chat one"
+    )]
+    terminal: bool,
+    #[arg(
+        long,
+        help = "Session title (default: agent-N, which the agent retitles on its first prompt)"
+    )]
+    name: Option<String>,
+    #[arg(
+        long,
+        value_name = "SCOPE/NAME",
+        conflicts_with_all = ["kind", "model", "effort", "chat", "terminal"],
+        help = "Start from an Agent Definition, such as personal/reviewer or org/fixer: its harness, model, effort, framing text and Setup Bundle"
+    )]
+    definition: Option<String>,
+    #[arg(
+        long,
+        value_name = "ACCOUNT",
+        conflicts_with = "definition",
+        help = "Who pays for the session: a Model Account's name or personal (default: the Workspace's default)"
+    )]
+    access: Option<String>,
+    #[arg(
+        long,
+        value_name = "MACHINE",
+        conflicts_with_all = ["label", "definition", "chat", "name", "access"],
+        help = "Start the session on this Machine of your hub instead of here: the hub sends it the work, and it checks the Project out when it has no copy; prints the placed work as JSON"
+    )]
+    on: Option<String>,
+    #[arg(
+        long,
+        value_name = "LABEL",
+        conflicts_with_all = ["on", "definition", "chat", "name", "access"],
+        help = "Start the session on one of your or the team's Machines that carries this label, such as gpu; repeat for more labels"
+    )]
+    label: Vec<String>,
+    #[arg(
+        long,
+        value_name = "ISOLATION",
+        value_parser = ["host", "container", "sandbox"],
+        help = "With --on or --label: run the Agent on the Machine itself (host, the default) or in a container there; sandbox alone starts it in a cloud sandbox the team hub creates"
+    )]
+    isolation: Option<String>,
+    #[arg(
+        long,
+        value_name = "PROVIDER",
+        requires = "isolation",
+        help = "With --isolation sandbox: the id of the hub's [[sandbox]] provider to use instead of its first one"
+    )]
+    sandbox: Option<String>,
+    #[arg(
+        long,
+        value_name = "PROJECT",
+        conflicts_with_all = ["base", "on", "label"],
+        help = "Another Project of the same Workspace the session writes to: it gets a worktree on the --worktree branch in the session's folder; repeat for more"
+    )]
+    write: Vec<String>,
+    #[arg(
+        long,
+        value_name = "PROJECT",
+        conflicts_with_all = ["base", "on", "label"],
+        help = "A Project of the same Workspace the session reads: the shared read-only checkout of its base branch, linked into the session's folder; repeat for more"
+    )]
+    read: Vec<String>,
+}
+
 #[derive(Subcommand)]
 enum Command {
     #[command(about = "show grouped command help or help for one command")]
@@ -92,6 +200,8 @@ enum Command {
     Socket,
     #[command(about = "title current session")]
     Rename {
+        #[arg(long, help = "Rename another session by id, prefix or exact name")]
+        session: Option<String>,
         #[arg(required = true, num_args = 1.., help = "new title")]
         title: Vec<String>,
         #[arg(long, help = "overwrite existing title")]
@@ -105,19 +215,36 @@ enum Command {
     },
     #[command(about = "move current session to another repo (stops turn)")]
     Enter { dir: String },
-    #[command(about = "end current session after turn, or end <session>")]
+    #[command(
+        alias = "end-session",
+        about = "end current session after turn, or end <session>"
+    )]
     End {
         #[arg(help = "session id, prefix, or name (default: current)")]
         session: Option<String>,
+
+        #[arg(
+            long,
+            requires = "session",
+            help = "Stop immediately, even during generation"
+        )]
+        now: bool,
+        #[arg(long, requires = "session")]
+        dry_run: bool,
     },
-    #[command(hide = true, name = "end-session")]
-    EndSession,
+    #[command(flatten)]
+    Control(control::Command),
     #[command(about = "start a sibling agent session in this worktree")]
     Spawn {
         #[arg(required = true, num_args = 1.., help = "initial task prompt")]
         task: Vec<String>,
         #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "claude|codex|grok|antigravity")]
         kind: Option<berth_core::AgentKind>,
+        #[arg(
+            long,
+            help = "Start a chat with this profile ID or unique name from 'berth profiles'"
+        )]
+        profile: Option<String>,
         #[arg(
             long,
             value_name = "BRANCH",
@@ -133,93 +260,7 @@ enum Command {
         base: Option<String>,
     },
     #[command(about = "start a session in a project (JSON)")]
-    Start {
-        #[arg(help = "project name, repo dir, or worktree dir")]
-        project: String,
-        #[arg(required = true, num_args = 1.., help = "initial task prompt")]
-        prompt: Vec<String>,
-        #[arg(
-            long,
-            value_name = "BRANCH",
-            help = "run in branch worktree (create if missing)"
-        )]
-        worktree: Option<String>,
-        #[arg(
-            long,
-            value_name = "REF",
-            requires = "worktree",
-            help = "branch start point"
-        )]
-        base: Option<String>,
-        #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "claude|codex|grok|antigravity")]
-        kind: Option<berth_core::AgentKind>,
-        #[arg(long, help = "model id")]
-        model: Option<String>,
-        #[arg(long, help = "reasoning effort")]
-        effort: Option<String>,
-        #[arg(long, conflicts_with = "terminal", help = "start in chat mode")]
-        chat: bool,
-        #[arg(long, conflicts_with = "chat", help = "start in terminal mode")]
-        terminal: bool,
-        #[arg(long, help = "session title")]
-        name: Option<String>,
-        #[arg(
-            long,
-            value_name = "SCOPE/NAME",
-            conflicts_with_all = ["kind", "model", "effort", "chat", "terminal"],
-            help = "agent definition (e.g. personal/fixer)"
-        )]
-        definition: Option<String>,
-        #[arg(
-            long,
-            value_name = "ACCOUNT",
-            conflicts_with = "definition",
-            help = "model account name or personal"
-        )]
-        access: Option<String>,
-        #[arg(
-            long,
-            value_name = "MACHINE",
-            conflicts_with_all = ["label", "definition", "chat", "name", "access"],
-            help = "place session on hub machine"
-        )]
-        on: Option<String>,
-        #[arg(
-            long,
-            value_name = "LABEL",
-            conflicts_with_all = ["on", "definition", "chat", "name", "access"],
-            help = "place session on machine matching label"
-        )]
-        label: Vec<String>,
-        #[arg(
-            long,
-            value_name = "ISOLATION",
-            value_parser = ["host", "container", "sandbox"],
-            help = "host|container|sandbox"
-        )]
-        isolation: Option<String>,
-        #[arg(
-            long,
-            value_name = "PROVIDER",
-            requires = "isolation",
-            help = "sandbox provider id"
-        )]
-        sandbox: Option<String>,
-        #[arg(
-            long,
-            value_name = "PROJECT",
-            conflicts_with_all = ["base", "on", "label"],
-            help = "add writable sibling project"
-        )]
-        write: Vec<String>,
-        #[arg(
-            long,
-            value_name = "PROJECT",
-            conflicts_with_all = ["base", "on", "label"],
-            help = "add read-only sibling project"
-        )]
-        read: Vec<String>,
-    },
+    Start(Box<StartArgs>),
     #[command(about = "schedule a prompt once or on an interval")]
     Schedule {
         #[arg(required = true, num_args = 1.., help = "prompt text")]
@@ -344,10 +385,28 @@ enum Command {
     },
     #[command(about = "show subscription limit windows (JSON)")]
     Limits,
-    #[command(about = "list sessions (JSON)")]
-    Sessions {
-        #[arg(long, help = "include ended and archived")]
-        all: bool,
+    #[command(about = "List sessions as JSON (live ones; --all adds ended and archived)")]
+    Sessions(sessions::Filters),
+    #[command(about = "List enabled chat profiles by id, name and harness as JSON")]
+    Profiles {
+        #[arg(
+            long,
+            help = "Check local profile settings without launching agents or signing in"
+        )]
+        check: bool,
+    },
+    #[command(
+        about = "Continue an idle chat in a new session on another profile, keeping the original"
+    )]
+    SwitchProfile {
+        #[arg(help = "Session id, unique id prefix or exact name")]
+        session: String,
+        #[arg(help = "Profile id or unique name from 'berth profiles'")]
+        profile: String,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        effort: Option<String>,
     },
     #[command(about = "list sessions waiting on you (JSON)")]
     Attention,
@@ -402,11 +461,47 @@ enum Command {
         #[arg(long, value_name = "N", help = "max results (default: 20, max 200)")]
         limit: Option<u32>,
     },
-    #[command(about = "read conversation messages (JSON)")]
+    #[command(
+        about = "Wait for all or any named sessions to finish, fail or need input. Prints JSON"
+    )]
+    Wait {
+        #[arg(required = true, value_name = "SESSION", num_args = 1..)]
+        sessions: Vec<String>,
+        #[arg(
+            long,
+            conflicts_with = "any",
+            help = "Wait for every session (default)"
+        )]
+        all: bool,
+        #[arg(long, help = "Return on the first result")]
+        any: bool,
+        #[arg(long, value_parser = triggers::parse_span, value_name = "SPAN", help = "Maximum wait, for example 30s or 1h (default 15m)")]
+        timeout: Option<std::time::Duration>,
+    },
+    #[command(about = "Stream session statuses, chat answers and tool updates as JSON Lines")]
+    Watch {
+        #[arg(value_name = "SESSION", required_unless_present = "all", num_args = 1..)]
+        sessions: Vec<String>,
+        #[arg(
+            long,
+            conflicts_with = "sessions",
+            help = "Follow every open session, including new ones"
+        )]
+        all: bool,
+        #[arg(long, value_parser = triggers::parse_span, value_name = "SPAN", help = "Stop after this span, for example 15m")]
+        timeout: Option<std::time::Duration>,
+        #[arg(long, help = "Show only status changes as a table")]
+        table: bool,
+    },
+    #[command(
+        about = "Read a bounded slice of messages from an indexed or live conversation transcript; prints JSON"
+    )]
     Transcript {
         #[arg(help = "conversation id, prefix, or session id/name")]
         session: String,
-        #[arg(long, value_name = "KIND", value_parser = transcripts::parse_searchable_kind, help = "claude|codex|grok|antigravity|acp")]
+        #[arg(long, conflicts_with_all = ["limit", "reach", "before"], help = "Only the last nonempty assistant answer")]
+        last: bool,
+        #[arg(long, value_name = "KIND", value_parser = transcripts::parse_searchable_kind, help = "Disambiguate by agent kind: claude, codex, grok, antigravity or acp")]
         kind: Option<berth_core::AgentKind>,
         #[arg(long, value_name = "N", help = "max messages (default: 50, max 200)")]
         limit: Option<u32>,
@@ -441,6 +536,15 @@ enum Command {
     SharedSetup {
         #[command(subcommand)]
         command: SharedSetupCommand,
+    },
+    #[command(flatten)]
+    Diagnostics(diagnostics::Command),
+    #[command(about = "Print shell completions for berth without changing your shell profile")]
+    Completions { shell: clap_complete::Shell },
+    #[command(about = "Show Hub model usage for team accounts (same as access usage)")]
+    Usage {
+        #[arg(long, help = "Limit Hub reports to a time span such as 7d, 12h or 30m")]
+        since: Option<String>,
     },
     #[command(about = "install latest release over this binary")]
     Upgrade {
@@ -1043,7 +1147,15 @@ fn main() -> Result<()> {
 fn dispatch(cli: Cli) -> Result<()> {
     let json = cli.json;
     berth_core::env::check_isolation_vars().map_err(anyhow::Error::msg)?;
-    if !matches!(&cli.command, Some(Command::Help { .. })) {
+    if !matches!(
+        &cli.command,
+        Some(
+            Command::Help { .. }
+                | Command::Diagnostics(_)
+                | Command::Profiles { check: true }
+                | Command::Completions { .. }
+        )
+    ) {
         if let Some(note) = berth_daemon::pacer_migration::run()? {
             eprintln!("berth: {note}");
         }
@@ -1095,7 +1207,16 @@ fn dispatch(cli: Cli) -> Result<()> {
         Some(Command::SharedSetup {
             command: SharedSetupCommand::Sync,
         }) => shared_setup::run_sync(json),
-        Some(Command::Sessions { all }) => sessions::run_sessions(all),
+        Some(Command::Sessions(filters)) => sessions::run_sessions(filters),
+        Some(Command::Control(command)) => control::run(command),
+        Some(Command::Profiles { check: false }) => routing::run_profiles(),
+        Some(Command::Profiles { check: true }) => diagnostics::check_profiles(),
+        Some(Command::SwitchProfile {
+            session,
+            profile,
+            model,
+            effort,
+        }) => routing::run_switch_profile(session, profile, model, effort),
         Some(Command::Attention) => sessions::run_attention(),
         Some(Command::Models { kind }) => routing::run_models(kind),
         Some(Command::Limits) => routing::run_limits(),
@@ -1132,14 +1253,28 @@ fn dispatch(cli: Cli) -> Result<()> {
                 limit,
             })
         }
+        Some(Command::Wait {
+            sessions,
+            any,
+            timeout,
+            ..
+        }) => monitor::run_wait(&sessions, any, timeout),
+        Some(Command::Watch {
+            sessions,
+            all,
+            timeout,
+            table,
+        }) => monitor::run_watch(&sessions, all, timeout, table),
         Some(Command::Transcript {
             session,
+            last,
             kind,
             limit,
             reach,
             before,
         }) => transcripts::run_transcript(transcripts::TranscriptRequest {
             session,
+            last,
             kind,
             limit,
             reach,
@@ -1148,7 +1283,16 @@ fn dispatch(cli: Cli) -> Result<()> {
         Some(Command::Mcp) => mcp::run_mcp(),
         Some(Command::Kill) => client::run_kill(json),
         Some(Command::Socket) => client::run_socket(json),
-        Some(Command::Rename { title, force }) => {
+        Some(Command::Rename {
+            session: Some(session),
+            title,
+            ..
+        }) => control::run_action(session, control::Action::Rename(title.join(" ")), false),
+        Some(Command::Rename {
+            session: None,
+            title,
+            force,
+        }) => {
             let mode = if force {
                 client::RenameMode::Force
             } else {
@@ -1158,34 +1302,48 @@ fn dispatch(cli: Cli) -> Result<()> {
         }
         Some(Command::Worktree { name, base }) => client::run_worktree(name.join(" "), base, json),
         Some(Command::Enter { dir }) => client::run_enter(dir, json),
-        Some(Command::End { session }) => client::run_end(session, json),
-        Some(Command::EndSession) => client::run_end(None, json),
+        Some(Command::End {
+            session,
+            now: false,
+            dry_run: false,
+        }) => client::run_end(session, json),
+        Some(Command::End {
+            session: Some(session),
+            now,
+            dry_run,
+        }) => control::run_action(session, control::Action::End { now }, dry_run),
+        Some(Command::End { session: None, .. }) => {
+            anyhow::bail!("end requires a session with --now or --dry-run")
+        }
         Some(Command::Spawn {
             task,
             kind,
+            profile,
             worktree,
             base,
-        }) => client::run_spawn(task.join(" "), kind, worktree, base, json),
-        Some(Command::Start {
-            project,
-            prompt,
-            worktree,
-            base,
-            kind,
-            model,
-            effort,
-            chat,
-            terminal,
-            name,
-            definition,
-            access,
-            on,
-            label,
-            isolation,
-            sandbox,
-            write,
-            read,
-        }) => {
+        }) => client::run_spawn(task.join(" "), kind, profile, worktree, base, json),
+        Some(Command::Start(args)) => {
+            let StartArgs {
+                project,
+                prompt,
+                worktree,
+                base,
+                kind,
+                profile,
+                model,
+                effort,
+                chat,
+                terminal,
+                name,
+                definition,
+                access,
+                on,
+                label,
+                isolation,
+                sandbox,
+                write,
+                read,
+            } = *args;
             let backend = if chat {
                 Some(berth_core::Backend::Chat)
             } else if terminal {
@@ -1204,6 +1362,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                 worktree,
                 base,
                 kind,
+                profile,
                 model,
                 effort,
                 backend,
@@ -1432,6 +1591,12 @@ fn dispatch(cli: Cli) -> Result<()> {
                 AccountCommand::Rm { name } => access::run_account_rm(&name, json),
             },
         },
+        Some(Command::Diagnostics(command)) => diagnostics::run(command),
+        Some(Command::Completions { shell }) => {
+            clap_complete::generate(shell, &mut Cli::command(), "berth", &mut std::io::stdout());
+            Ok(())
+        }
+        Some(Command::Usage { since }) => access::run_usage(None, since.as_deref()),
         Some(Command::Upgrade { force }) => upgrade::run_upgrade(force, json),
         Some(Command::StaleDaemonNote) => {
             if berth_daemon::lifecycle::daemon_is_stale() {

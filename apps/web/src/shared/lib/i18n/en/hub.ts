@@ -156,6 +156,7 @@ export const hub = {
     session: '{label}: last used {used}, ends {expires}',
     noSessions: 'No signed-in sessions.',
     endSession: 'End',
+    endSessionQuestion: 'End the session “{label}” for {name}? They will need to sign in again.',
     endSessionHint: 'Ends this session. The member signs in again on that device.',
     status: {
       pending: 'Pending',

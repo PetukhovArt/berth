@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch, type ShallowRef } from 'vue';
 import { Check, ChevronDown, ChevronRight, ChevronUp, Columns2, Folder, FolderOpen, ListTree, Rows2, Search, WrapText, X } from '../../../shared/ui/icons';
-import { useIsPhone, VButton, VInputText, VRowButton, VRowList, VSelectButton, VTag, VToggleButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { useIsPhone, VButton, VInputText, VMiddleTruncate, VRowButton, VRowList, VSelectButton, VTag, VToggleButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import type { DiffFile, Discussion } from '../../../shared/api/connectors/api';
 import type { PromptQuote } from '../../../entities/session';
 import { t, compareText } from '../../../shared/lib/i18n/i18n';
@@ -193,6 +193,10 @@ const fileDiscussions = computed<Discussion[][]>(() => {
     return merged.length ? merged : EMPTY;
   });
 });
+
+function filePath(file: DiffFile): string {
+  return file.status === 'renamed' && file.old_path !== file.new_path ? `${file.old_path} → ${file.new_path}` : file.new_path;
+}
 
 function note(file: DiffFile): string | null {
   if (file.binary) return t('forge.diff.note.binary');
@@ -604,9 +608,7 @@ defineExpose({ focusThread, focusFile, root });
         <section v-for="{ file, i } in entries" :key="`${file.old_path}>${file.new_path}`" :ref="(el) => (fileEls[i] = el as HTMLElement | null)" class="file" :data-index="i" data-testid="diff-file">
           <header class="file-head" role="button" tabindex="0" :aria-expanded="!collapsed.has(i)" @click="toggleCollapsed(i)" @keydown.enter.self.prevent="toggleCollapsed(i)" @keydown.space.self.prevent="toggleCollapsed(i)">
             <ChevronRight :size="14" class="chev vr-chevron" :data-open="!collapsed.has(i)" />
-            <span v-tooltip="file.new_path" class="path vr-truncate">
-              <template v-if="file.status === 'renamed' && file.old_path !== file.new_path">{{ file.old_path }} → </template>{{ file.new_path }}
-            </span>
+            <VMiddleTruncate v-tooltip="filePath(file)" class="path" :text="filePath(file)" />
             <VTag class="pill" :severity="STATUS_SEVERITY[file.status]" rounded :value="t(STATUS_TITLE_KEY[file.status])" data-testid="diff-file-status" />
             <span class="counts"><span class="add">+{{ file.additions }}</span> <span class="del">−{{ file.deletions }}</span></span>
             <span class="spacer" />

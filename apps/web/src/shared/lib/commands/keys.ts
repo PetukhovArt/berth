@@ -151,7 +151,7 @@ function chordLabel(chord: Chord): string {
 }
 
 export function sequenceLabel(chords: readonly Chord[]): string {
-  return chords.map(chordLabel).join(' ');
+  return chords.map(chordLabel).join(' → ');
 }
 
 export function chordText(source: string): string {

@@ -152,6 +152,14 @@ fn state(full: bool) -> AcpSessionState {
         return AcpSessionState::default();
     }
     AcpSessionState {
+        subagents: BTreeMap::from([(
+            "child".into(),
+            berth_core::acp::AcpSubagent {
+                name: "Review".into(),
+                role: Some("reviewer".into()),
+                group: false,
+            },
+        )]),
         compacting: true,
         caps: ChatCaps {
             images: true,
@@ -649,6 +657,14 @@ async fn client_requests_for_chats_round_trip_full_and_minimal() {
             base: Some("main".into()),
         }),
     ] {
+        assert_round_trips_by_debug_form(ClientRequest::SpawnSiblingChat {
+            req_id: 1,
+            id: agent(),
+            provider: "claude-profile-01arz3ndektsv4rrffq69g5fav".into(),
+            starting_prompt: "p".into(),
+            worktree: worktree.clone(),
+        })
+        .await;
         assert_round_trips_by_debug_form(ClientRequest::SpawnSiblingAgent {
             req_id: 1,
             id: agent(),
@@ -658,4 +674,15 @@ async fn client_requests_for_chats_round_trip_full_and_minimal() {
         })
         .await;
     }
+    assert_round_trips_by_debug_form(ClientRequest::InspectSession {
+        req_id: 1,
+        id: agent(),
+    })
+    .await;
+    assert_round_trips_by_debug_form(ClientRequest::QueueAcpPrompt {
+        req_id: 2,
+        agent: agent(),
+        text: "follow up".into(),
+    })
+    .await;
 }

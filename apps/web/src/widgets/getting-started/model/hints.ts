@@ -24,9 +24,6 @@ type StoredHints = {
 };
 
 const STORAGE_KEY = 'berth.contextualHints.v1';
-const TOUCH_ONLY_QUERY = '(hover: none) and (pointer: coarse)';
-const touchOnly = shallowRef(false);
-
 const isHintId = (value: unknown): value is HintId => typeof value === 'string' && HINT_IDS.some((id) => id === value);
 
 function parseIdList(value: unknown): HintId[] {
@@ -112,36 +109,13 @@ export function dismissHint(id: HintId): void {
 }
 
 function describeHint(id: HintId): ActiveHint {
-  const key = (actionId: string) => (touchOnly.value ? '' : shortcutLabel(actionId));
-  switch (id) {
-    case 'worktree': {
-      const shortcut = key('agents.newSession');
-      return {
-        id,
-        title: t('workbench.hints.worktree.title'),
-        body: shortcut ? t('workbench.hints.worktree.body', { key: shortcut }) : t('workbench.hints.worktree.bodyNoKey'),
-        shortcut,
-      };
-    }
-    case 'permission': {
-      const shortcut = key('inbox.nextWaiting');
-      return {
-        id,
-        title: t('workbench.hints.permission.title'),
-        body: shortcut ? t('workbench.hints.permission.body', { key: shortcut }) : t('workbench.hints.permission.bodyNoKey'),
-        shortcut,
-      };
-    }
-    case 'changes': {
-      const shortcut = key('session.view.diff');
-      return {
-        id,
-        title: t('workbench.hints.changes.title'),
-        body: shortcut ? t('workbench.hints.changes.body', { key: shortcut }) : t('workbench.hints.changes.bodyNoKey'),
-        shortcut,
-      };
-    }
-  }
+  const actions = { worktree: 'agents.newSession', permission: 'inbox.nextWaiting', changes: 'session.view.diff' };
+  return {
+    id,
+    title: t(`workbench.hints.${id}.title`),
+    body: t(`workbench.hints.${id}.body`),
+    shortcut: shortcutLabel(actions[id]),
+  };
 }
 
 let started = false;
@@ -178,15 +152,6 @@ function startHintWatchers(): void {
     };
     window.addEventListener('storage', onStorage);
     onScopeDispose(() => window.removeEventListener('storage', onStorage));
-
-    if (typeof window.matchMedia === 'function') {
-      const touchMedia = window.matchMedia(TOUCH_ONLY_QUERY);
-      const applyTouch = (matches: boolean) => { touchOnly.value = matches; };
-      applyTouch(touchMedia.matches);
-      const onTouchChange = (event: MediaQueryListEvent) => applyTouch(event.matches);
-      touchMedia.addEventListener('change', onTouchChange);
-      onScopeDispose(() => touchMedia.removeEventListener('change', onTouchChange));
-    }
 
     onAcpItem((agent, entry) => {
       if (!('Tool' in entry.item) || entry.item.Tool.diff === null) return;

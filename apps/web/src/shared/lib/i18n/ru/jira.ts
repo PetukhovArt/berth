@@ -12,6 +12,7 @@ export const jira: Translation<typeof en> = {
     filterName: 'Название фильтра',
     newFilterName: 'Название нового фильтра',
     renameFilter: 'Переименовать фильтр',
+    deleteFilterQuestion: 'Удалить фильтр «{name}»?',
     deleteFilter: 'Удалить фильтр',
     hint: 'Введите JQL и нажмите «Сохранить фильтр»',
     jqlPlaceholder: 'JQL, например project = ABC AND status = Open   ( / )',

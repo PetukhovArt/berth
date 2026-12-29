@@ -68,6 +68,22 @@ impl Topic {
                 "transcript",
                 "models",
                 "limits",
+                "inspect",
+                "subagents",
+                "queue",
+                "stop",
+                "restart",
+                "archive",
+                "unarchive",
+                "model",
+                "effort",
+                "compact",
+                "checkpoints",
+                "diff",
+                "wait",
+                "watch",
+                "switch-profile",
+                "profiles",
             ],
             Topic::Channels => &["post", "channel"],
             Topic::Automation => &[
@@ -86,9 +102,18 @@ impl Topic {
                 "org",
                 "definitions",
                 "apps",
+                "usage",
                 "access",
             ],
             Topic::System => &[
+                "projects",
+                "worktrees",
+                "status",
+                "doctor",
+                "version",
+                "config",
+                "logs",
+                "completions",
                 "add",
                 "workspace",
                 "daemon",
@@ -110,7 +135,7 @@ impl Topic {
 const COMMON_COMMANDS: &[&str] = &["add", "daemon", "end", "sessions", "start"];
 
 fn is_bare_hybrid(path: &[&str]) -> bool {
-    matches!(path, ["daemon"] | ["webhook"] | ["access"])
+    matches!(path, ["queue"] | ["daemon"] | ["webhook"] | ["access"])
 }
 
 fn about_of(cmd: &Command) -> String {
@@ -143,6 +168,9 @@ fn usage_for(cmd: &Command, path: &[&str]) -> String {
     parts.push("berth".to_string());
     for segment in path {
         parts.push((*segment).to_string());
+        if *segment == "queue" && path.len() > 1 {
+            parts.push("<session>".to_string());
+        }
     }
     for arg in cmd.get_positionals().filter(|a| !a.is_hide_set()) {
         let placeholder = arg_placeholder(arg);

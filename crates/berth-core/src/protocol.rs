@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 /// Latest version of the daemon socket protocol. The daemon refuses unknown
 /// versions; additive changes can explicitly negotiate a previous version.
-pub const PROTOCOL_VERSION: u32 = 118;
+pub const PROTOCOL_VERSION: u32 = 119;
 pub const ORIGIN_PROTOCOL_VERSION: u32 = 118;
 pub const SCOPED_CHANNEL_PROTOCOL_VERSION: u32 = 117;
 pub const AGENT_CHANNEL_KEYS_PROTOCOL_VERSION: u32 = 116;
@@ -1025,6 +1025,22 @@ pub enum ClientRequest {
         channel: String,
         agent: Option<AgentId>,
         operation: ChannelOperation,
+    },
+    InspectSession {
+        req_id: u64,
+        id: AgentId,
+    },
+    SpawnSiblingChat {
+        req_id: u64,
+        id: AgentId,
+        provider: String,
+        starting_prompt: String,
+        worktree: Option<SpawnWorktree>,
+    },
+    QueueAcpPrompt {
+        req_id: u64,
+        agent: AgentId,
+        text: String,
     },
 }
 

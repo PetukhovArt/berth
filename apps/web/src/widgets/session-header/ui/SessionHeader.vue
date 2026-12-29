@@ -2,6 +2,7 @@
 import { computed, shallowRef, useTemplateRef, watch, type ComponentPublicInstance } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
+import { profileFamily, useProviders } from '../../../shared/api/providers';
 import { ContextMeter, HarnessIcon, isChat, latestModel, modelLabel, sessionKey, sessionStateOf, StatusDot, StatusIcon, useAgentMessages, useBerth, useContextFill, useExternalSessions, useSessionDock, type AgentKind, type SessionStatus } from '../../../entities/session';
 import { knownMr, lookupMr, numberLabel } from '../../../entities/merge-request';
 import { discoverableViews, SessionViewSwitch, sessionViewIcon, showConfirmedBackend, showView, viewOf } from '../../../features/session-view-switch';
@@ -102,8 +103,15 @@ const modelName = computed(() => {
   const id = latestModel(messages.value) ?? agent.value?.model;
   return id ? modelLabel(id) : undefined;
 });
+const providers = useProviders();
+const profileName = computed(() => {
+  const id = agent.value?.acp_provider;
+  if (!id) return;
+  if (profileFamily(id)) return providers.value.find(profile => profile.id === id)?.name ?? id;
+  if (providers.value.some(profile => profileFamily(profile.id) === id)) return t('settings.claudeAccounts.personal');
+});
 const meta = computed(() =>
-  [modelName.value, place.value, mr.value ? numberLabel(mr.value) : undefined, routedFrom.value].filter(Boolean).join(' · '),
+  [profileName.value, modelName.value, place.value, mr.value ? numberLabel(mr.value) : undefined, routedFrom.value].filter(Boolean).join(' · '),
 );
 
 const definition = useDefinitionMark(() => agent.value?.definition);
@@ -238,7 +246,7 @@ watch(
       </div>
       <div v-if="agent || meta" class="meta" data-testid="session-header-meta">
         <span v-if="agent" v-tooltip="KIND_LABEL[agent.kind]" class="kind" data-testid="session-header-harness"><HarnessIcon :harness="agent.acp_provider ?? agent.kind" /></span>
-        <span v-if="meta" class="meta-text vr-truncate">{{ meta }}</span>
+        <span v-if="meta" v-tooltip="meta" class="meta-text vr-truncate">{{ meta }}</span>
       </div>
     </div>
     <SessionViewSwitch v-if="!phone" :panel="panel" :active="active" minimal />

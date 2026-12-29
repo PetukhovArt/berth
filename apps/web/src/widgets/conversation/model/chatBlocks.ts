@@ -9,7 +9,6 @@ export type ChatBlock =
   | { type: 'turn'; key: string; seconds: number | null; model: string | null }
   | { type: 'tools'; key: string; calls: ToolCall[]; seconds: number | null }
   | { type: 'subagents'; key: string; callIds: string[] }
-  | { type: 'child-activities'; key: string; callIds: string[] }
   | { type: 'message'; key: string; message: TranscriptMessage; sourceKeys?: string[] }
   | { type: 'files'; key: string; files: ChangedFile[] };
 
@@ -78,9 +77,9 @@ function changedFiles(messages: readonly TranscriptMessage[]): ChangedFile[] {
   return [...byPath.values()];
 }
 
-export type ChatBlocksOptions = { focusMode?: boolean };
+export type ChatBlocksOptions = { focusMode?: boolean; separateAnswers?: boolean };
 
-function turnBlocks(prompt: TranscriptMessage | null, messages: TranscriptMessage[], focusMode: boolean): ChatBlock[] {
+function turnBlocks(prompt: TranscriptMessage | null, messages: TranscriptMessage[], { focusMode, separateAnswers }: ChatBlocksOptions): ChatBlock[] {
   const out: ChatBlock[] = [];
   if (prompt) out.push({ type: 'prompt', key: prompt.key, message: prompt });
   if (!messages.length) return out;
@@ -129,7 +128,7 @@ function turnBlocks(prompt: TranscriptMessage | null, messages: TranscriptMessag
       continue;
     }
     group = null;
-    if (message.acpAnswerFragment && !message.acpDetail) {
+    if (message.acpAnswerFragment && !message.acpDetail && !separateAnswers) {
       answer.push(message);
       continue;
     }
@@ -148,7 +147,6 @@ function turnBlocks(prompt: TranscriptMessage | null, messages: TranscriptMessag
 }
 
 export function chatBlocks(messages: readonly TranscriptMessage[], options: ChatBlocksOptions = {}): ChatBlock[] {
-  const focusMode = !!options.focusMode;
   const out: ChatBlock[] = [];
   let prompt: TranscriptMessage | null = null;
   let turn: TranscriptMessage[] = [];
@@ -156,12 +154,12 @@ export function chatBlocks(messages: readonly TranscriptMessage[], options: Chat
     const message = visibleMessage(source);
     if (!message) continue;
     if (isPrompt(message)) {
-      out.push(...turnBlocks(prompt, turn, focusMode));
+      out.push(...turnBlocks(prompt, turn, options));
       prompt = message;
       turn = [];
     } else turn.push(message);
   }
-  out.push(...turnBlocks(prompt, turn, focusMode));
+  out.push(...turnBlocks(prompt, turn, options));
   return out;
 }
 

@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use crate::acp::ChatLaunch;
+use crate::acp::{providers, ChatLaunch};
 use anyhow::{bail, Context, Result};
 use berth_core::{
     Agent, AgentId, AgentKind, Backend, EntityId, ServerEvent, SpawnWorktree, Worktree, WorktreeId,
@@ -81,19 +81,36 @@ impl Daemon {
         self: &Arc<Self>,
         id: &AgentId,
         kind: Option<AgentKind>,
+        profile: Option<&str>,
         starting_prompt: &str,
         worktree: Option<&SpawnWorktree>,
     ) -> Result<EntityId> {
         let starting_prompt = crate::registry::validate_starting_prompt(starting_prompt)?;
+        let caller = self.store.get_agent(id)?.context("agent not found")?;
+        if caller.archived {
+            bail!("agent is archived");
+        }
+        if let Some(profile) = profile {
+            let config = crate::config::Config::load().providers;
+            if !providers::chat_profiles(&config).any(|p| p.id == profile) {
+                bail!("unknown or disabled chat profile");
+            }
+            if providers::requires_git_scope(&config, profile) {
+                let current = self
+                    .store
+                    .get_worktree(&caller.worktree_id)?
+                    .context("worktree not found")?;
+                providers::ensure_git_scope(&config, profile, &current.path)?;
+            }
+        }
         let target = match worktree {
             Some(wanted) => Some(self.spawn_worktree(id, wanted).await?.id),
             None => None,
         };
-        let caller = self.store.get_agent(id)?.context("agent not found")?;
         let created = crate::model_access::ownership::SPAWNED_BY
             .scope(id.clone(), async {
-                if kind.is_none() && caller.backend == Backend::Chat {
-                    self.spawn_sibling_chat(&caller, &starting_prompt, target)
+                if profile.is_some() || (kind.is_none() && caller.backend == Backend::Chat) {
+                    self.spawn_sibling_chat(&caller, profile, &starting_prompt, target)
                         .await
                 } else {
                     let spec = self.sibling_spec(id, kind, &starting_prompt, target)?;
@@ -116,24 +133,22 @@ impl Daemon {
     async fn spawn_sibling_chat(
         self: &Arc<Self>,
         caller: &Agent,
+        profile: Option<&str>,
         starting_prompt: &str,
         target: Option<WorktreeId>,
     ) -> Result<EntityId> {
-        if caller.archived {
-            bail!("agent is archived");
-        }
-        let provider = self
-            .store
-            .agent_acp_provider(&caller.id)?
+        let provider = profile
+            .or(caller.acp_provider.as_deref())
             .context("the agent has no provider")?;
         let worktree = target.unwrap_or_else(|| caller.worktree_id.clone());
         let name = sibling_name(&self.agent_names_in(&worktree)?);
         let launch = ChatLaunch {
             creation_source: Some(berth_core::SessionCreationSource::Agent),
             prompt: Some(starting_prompt.to_string()),
+            access: profile.map(|_| "personal".to_owned()),
             ..Default::default()
         };
-        self.create_acp_agent(worktree, name, &provider, true, launch)
+        self.create_acp_agent(worktree, name, provider, true, launch)
             .await
     }
 
@@ -361,7 +376,7 @@ mod tests {
             .insert_agent(&agent("agent-1", "feat", AgentKind::Claude, None))
             .unwrap();
         let err = daemon
-            .spawn_sibling_agent(&AgentId("agent-1".into()), None, " \n ", None)
+            .spawn_sibling_agent(&AgentId("agent-1".into()), None, None, " \n ", None)
             .await
             .unwrap_err();
         assert!(err.to_string().contains("is empty"), "{err}");

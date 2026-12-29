@@ -10,7 +10,6 @@ import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { HarnessIcon, modelLabel, type AcpDetailContent, type AcpQueuedPrompt, type Checkpoint, type Subagent } from '../../../entities/session';
 import type { ChatBlock } from '../model/chatBlocks';
 import type { FeedNote } from '../model/feedNotes';
-import type { SessionActivity } from '../model/sessionActivities';
 import { durationLabel } from '../model/duration';
 import ToolGroup from './ToolGroup.vue';
 import TurnFiles from './TurnFiles.vue';
@@ -36,7 +35,6 @@ const props = withDefaults(
     rewind?: (seq: number, text: string) => Promise<void>;
     spoken?: ReadonlySet<string>;
     subagentOf: ReadonlyMap<string, Subagent>;
-    activities?: readonly SessionActivity[];
     now: number;
     subagentsOpenable?: boolean;
     found?: string | null;
@@ -89,7 +87,7 @@ function estimate(row: FeedRow): number {
   if (row.type === 'prompt' || row.type === 'message') return 40 + Math.min(Math.ceil(row.message.text.length / 80), 24) * 20;
   if (row.type === 'files') return 35 + row.files.length * 30;
   if (row.type === 'queued') return 70;
-  if (row.type === 'subagents' || row.type === 'child-activities' || row.type === 'tools') return 39;
+  if (row.type === 'subagents' || row.type === 'tools') return 39;
   return 23;
 }
 
@@ -186,10 +184,10 @@ async function toggleThought(key: string, next: boolean) {
         <div v-else-if="block.type === 'turn'" v-tooltip="block.model ? modelLabel(block.model) : undefined" class="turn" data-testid="conversation-turn">
           <HarnessIcon :harness="harness ?? 'acp'" :size="16" aria-hidden="true" />
           <span>{{ agentLabel }}</span>
-          <span v-if="block.seconds !== null" class="turn-time">· {{ durationLabel(block.seconds) }}</span>
+          <span v-if="block.seconds !== null" class="turn-time">{{ durationLabel(block.seconds) }}</span>
         </div>
         <ToolGroup v-else-if="block.type === 'tools'" :calls="block.calls" :seconds="block.seconds" :root="root" :open="expanded.has(key)" :detail-text="detailText" :detail-focus="detailFocus" @update:open="expanded = toggleKey(expanded, key, $event)" @detail-ready="emit('detailReady')" />
-        <SubagentGroup v-else-if="block.type === 'subagents' || block.type === 'child-activities'" :agents="block.callIds.flatMap((callId) => subagentOf.get(callId) ?? [])" :activities="block.type === 'child-activities' ? activities : undefined" :now="now" :openable="subagentsOpenable" :open="expanded.has(key)" @update:open="expanded = toggleKey(expanded, key, $event)" @open="emit('openSubagent', $event)" />
+        <SubagentGroup v-else-if="block.type === 'subagents'" :agents="block.callIds.flatMap((callId) => subagentOf.get(callId) ?? [])" :now="now" :openable="subagentsOpenable" :open="expanded.has(key)" @update:open="expanded = toggleKey(expanded, key, $event)" @open="emit('openSubagent', $event)" />
         <TurnFiles v-else-if="block.type === 'files'" :files="block.files" :root="root" :panel-id="panelId" />
         <template v-else-if="block.type === 'note'">
           <Check :size="14" />
@@ -199,6 +197,7 @@ async function toggleThought(key: string, next: boolean) {
         <template v-else-if="block.type === 'working'">
           <LoaderCircle :size="14" class="vr-spin" />
           <span>{{ t('chat.working', { time: working }) }}</span>
+          <span class="vr-key-hint">{{ t('chat.interruptHint') }}</span>
         </template>
         <QueuedBubble v-else-if="block.type === 'queued'" :item="block.prompt" :panel-id="panelId" :editing="editingQueued.has(key)" @update:editing="editingQueued = toggleKey(editingQueued, key, $event)" :agent-label="agentLabel" :can-send-now="canSendNow" @edit="(id, text) => emit('editQueued', id, text)" @remove="emit('removeQueued', $event)" @send-now="emit('sendQueuedNow', $event)" />
         <template v-else-if="block.message.diagnostic">

@@ -1561,7 +1561,7 @@ async fn antigravity_accepts_follow_ups_before_the_subagent_finishes() {
         {"expect": "session/new", "result": {"sessionId": "mock-1"}},
         {"expect": "session/prompt", "text": "start child", "save_as": "original"},
         {"send": update("tool_call", json!({
-            "toolCallId": "child", "title": "Run subagent", "status": "in_progress"
+            "toolCallId": "child", "title": "Run invoke_subagent", "status": "in_progress"
         }))},
         {"expect": "session/prompt", "text": "first follow-up", "save_as": "first"},
         {"reply_to": "original", "result": end_turn},
@@ -1601,6 +1601,7 @@ async fn antigravity_accepts_follow_ups_before_the_subagent_finishes() {
                 }
             }
         }
+        assert!(daemon.acp_session(&agent).subagents["agy:subagent:child"].group);
         for text in ["first follow-up", "second follow-up"] {
             daemon.acp_prompt_interactive(&agent, text, vec![]).await.unwrap();
             assert!(daemon.acp_session(&agent).queue.is_empty());
@@ -1615,6 +1616,7 @@ async fn antigravity_accepts_follow_ups_before_the_subagent_finishes() {
                 }
                 ServerEvent::StatusChanged { status: AgentStatus::Finished, .. } => {
                     assert!(completed, "Antigravity ended the turn while the child was running");
+                    assert!(daemon.acp_session(&agent).subagents.is_empty());
                     break;
                 }
                 _ => {}

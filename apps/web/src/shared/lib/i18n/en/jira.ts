@@ -9,6 +9,7 @@ export const jira = {
     filterName: 'Filter name',
     newFilterName: 'New filter name',
     renameFilter: 'Rename filter',
+    deleteFilterQuestion: 'Delete filter “{name}”?',
     deleteFilter: 'Delete filter',
     hint: 'Enter JQL and click "Save Filter"',
     jqlPlaceholder: 'JQL, e.g. project = ABC AND status = Open   ( / )',

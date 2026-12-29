@@ -5,10 +5,10 @@ use berth_core::acp::{
 use berth_core::{ContextFill, FeedbackKind, FeedbackRequest};
 use serde_json::Value;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TextKind {
     User,
-    Assistant,
+    Assistant(Option<String>),
     Thought,
 }
 
@@ -43,7 +43,11 @@ pub fn session_update(params: &Value) -> Update {
     };
     let text_kind = match str_at(update, "sessionUpdate").unwrap_or_default() {
         "user_message_chunk" => TextKind::User,
-        "agent_message_chunk" => TextKind::Assistant,
+        "agent_message_chunk" => TextKind::Assistant(
+            str_at(update, "messageId")
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned),
+        ),
         "agent_thought_chunk" => TextKind::Thought,
         "tool_call" | "tool_call_update" => return Update::Tool(tool_patch(update)),
         "plan" => return Update::Plan(plan(update)),
@@ -382,6 +386,7 @@ fn tool_patch(call: &Value) -> ToolPatch {
         detail: call
             .get("rawInput")
             .and_then(crate::feedback::preview)
+            .or_else(|| str_at(call, "agentRole").map(str::to_owned))
             .or(location),
         diff,
         output: (!output.is_empty()).then_some(output),
@@ -425,7 +430,7 @@ mod tests {
             "content": {"type": "text", "text": "Hi"}}});
         assert_eq!(
             session_update(&p),
-            Update::Text(TextKind::Assistant, "Hi".into())
+            Update::Text(TextKind::Assistant(None), "Hi".into())
         );
         let image = json!({"update": {"sessionUpdate": "agent_thought_chunk",
             "content": {"type": "image", "data": ""}}});

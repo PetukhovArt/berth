@@ -11,7 +11,7 @@ use berth_transcripts::search::{
     store, IndexedConversation, IndexedMessage, SearchFilter,
 };
 use berth_transcripts::transcript::{
-    read_transcript_slice, SliceQuery, SLICE_DEFAULT_LIMIT, SLICE_DEFAULT_MAX_BYTES,
+    read_transcript_slice, Role, SliceQuery, SLICE_DEFAULT_LIMIT, SLICE_DEFAULT_MAX_BYTES,
     SLICE_MAX_LIMIT,
 };
 use serde_json::{json, Value};
@@ -51,6 +51,7 @@ pub struct SearchRequest {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TranscriptRequest {
     pub session: String,
+    pub last: bool,
     pub kind: Option<AgentKind>,
     pub limit: Option<u32>,
     pub reach: Option<String>,
@@ -168,16 +169,35 @@ fn pick_indexed(
 fn read_indexed_file(conv: &IndexedConversation, req: &TranscriptRequest) -> Result<Value> {
     let kind = AgentKind::parse(&conv.harness)
         .with_context(|| format!("unknown agent kind `{}` in search index", conv.harness))?;
-    let slice = read_transcript_slice(
-        kind,
-        Path::new(&conv.path),
-        SliceQuery {
-            limit: req.limit,
-            reach: req.reach.as_deref(),
-            before: req.before.as_deref(),
-            max_bytes: None,
-        },
-    )?;
+    let mut before = req.before.clone();
+    let slice = loop {
+        let mut page = read_transcript_slice(
+            kind,
+            Path::new(&conv.path),
+            SliceQuery {
+                limit: req.limit,
+                reach: req.reach.as_deref(),
+                before: before.as_deref(),
+                max_bytes: None,
+            },
+        )?;
+        if !req.last {
+            break page;
+        }
+        if let Some(i) = page.messages.iter().rposition(|msg| {
+            msg.role == Role::Assistant && msg.tool.is_none() && !msg.text.trim().is_empty()
+        }) {
+            page.has_earlier |= i > 0;
+            page.has_later |= i + 1 < page.messages.len();
+            page.messages = vec![page.messages.swap_remove(i)];
+            break page;
+        }
+        if !page.has_earlier || page.messages.is_empty() {
+            page.messages.clear();
+            break page;
+        }
+        before = Some(page.messages[0].key.clone());
+    };
     Ok(json!({
         "ok": true,
         "kind": kind.as_str(),
@@ -234,7 +254,20 @@ fn indexed_msg_to_json(msg: IndexedMessage) -> Value {
     })
 }
 
+fn last_answer(msgs: &[Value]) -> Option<usize> {
+    msgs.iter().rposition(|msg| {
+        msg["role"] == "assistant"
+            && msg["tool"].is_null()
+            && msg["text"]
+                .as_str()
+                .is_some_and(|text| !text.trim().is_empty())
+    })
+}
+
 fn has_enough_acp_messages(msgs: &[Value], req: &TranscriptRequest, limit: usize) -> bool {
+    if req.last {
+        return last_answer(msgs).is_some();
+    }
     if let Some(before_key) = req.before.as_deref() {
         return msgs
             .iter()
@@ -326,7 +359,14 @@ fn slice_message_values(
         .clamp(1, SLICE_MAX_LIMIT) as usize;
     let max_bytes = SLICE_DEFAULT_MAX_BYTES;
 
-    let (mut has_earlier, mut has_later) = if let Some(before_key) = req.before.as_deref() {
+    let (mut has_earlier, mut has_later) = if req.last {
+        let Some(i) = last_answer(&msgs) else {
+            return Ok((vec![], false, false, false));
+        };
+        let later = i + 1 < msgs.len();
+        msgs = vec![msgs.swap_remove(i)];
+        (i > 0, later)
+    } else if let Some(before_key) = req.before.as_deref() {
         let idx = msgs
             .iter()
             .position(|m| m["key"].as_str() == Some(before_key))
@@ -549,6 +589,9 @@ pub async fn read(req: &TranscriptRequest) -> Result<Value> {
     if session.is_empty() {
         bail!("session id or name cannot be empty");
     }
+    if req.last && (req.limit.is_some() || req.reach.is_some() || req.before.is_some()) {
+        bail!("--last cannot be combined with --limit, --reach or --before");
+    }
     if req.reach.is_some() && req.before.is_some() {
         bail!("name either --reach or --before, not both");
     }
@@ -628,6 +671,59 @@ mod tests {
                 "conversations": [],
             })
         );
+    }
+
+    #[test]
+    fn last_answer_can_precede_a_full_page_of_indexed_tool_calls() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.jsonl");
+        let mut lines = String::from(
+            r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"done"}]}}"#,
+        );
+        for i in 0..=SLICE_DEFAULT_LIMIT {
+            lines.push('\n');
+            lines.push_str(&json!({"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{}","call_id":format!("call-{i}")}}).to_string());
+        }
+        std::fs::write(&path, lines).unwrap();
+        let conv = IndexedConversation {
+            harness: "codex".into(),
+            session: "session".into(),
+            path: path.display().to_string(),
+            title: None,
+            cwd: None,
+            branch: None,
+            mtime: 0,
+        };
+        let doc = read_indexed_file(
+            &conv,
+            &TranscriptRequest {
+                last: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(doc["messages"][0]["text"], "done");
+        assert_eq!(doc["has_later"], true);
+    }
+
+    #[test]
+    fn last_answer_skips_tools_and_empty_fragments_after_the_reply() {
+        let req = TranscriptRequest {
+            last: true,
+            ..Default::default()
+        };
+        let rows = vec![
+            json!({"role":"assistant","text":"old"}),
+            json!({"role":"assistant","text":"new"}),
+            json!({"role":"assistant","text":"  "}),
+            json!({"role":"assistant","text":"output","tool":"Read"}),
+            json!({"role":"user","text":"next"}),
+        ];
+        assert!(!has_enough_acp_messages(&rows[2..], &req, 1));
+        let (messages, _, earlier, later) = slice_message_values(rows, &req).unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["text"], "new");
+        assert!(earlier && later);
     }
 
     #[test]

@@ -159,6 +159,13 @@ pub enum AttachmentUpload {
     },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcpSubagent {
+    pub name: String,
+    pub role: Option<String>,
+    pub group: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AcpSessionState {
     #[serde(default)]
@@ -170,6 +177,8 @@ pub struct AcpSessionState {
     pub mcp: Vec<McpServer>,
     #[serde(default)]
     pub context: Option<crate::ContextFill>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub subagents: BTreeMap<String, AcpSubagent>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -51,8 +51,9 @@ const BUILT_IN_KEY = {
 
 const VALID_ACTIONS: ReadonlySet<string> = new Set(['reload', 'diff', 'mcp', 'settings', 'config', 'skills', 'plugins', 'resume', 'usage', 'focus']);
 
-const clientCommands = (): SlashCommand[] => [
+const clientCommands = (harness?: Harness | null): SlashCommand[] => [
   { name: 'focus', description: t('chat.slash.focus.description'), action: 'focus', source: 'shared' },
+  ...(harness === 'codex' ? [{ name: 'goal', description: t('chat.slash.builtIn.goal') }] : []),
 ];
 
 function builtIns(harness: Harness): SlashCommand[] {
@@ -69,19 +70,19 @@ function dedupeCommands(commands: readonly SlashCommand[]): SlashCommand[] {
   });
 }
 
-export function acpSlashCommands(commands: AcpSessionState['commands']): SlashCommand[] {
+export function acpSlashCommands(commands: AcpSessionState['commands'], harness: Harness | null): SlashCommand[] {
   const mapped: SlashCommand[] = commands.map((command) => ({
     name: command.name,
     description: command.description,
     action: command.action && VALID_ACTIONS.has(command.action) ? (command.action as SlashAction) : undefined,
     source: command.source ?? undefined,
   }));
-  return dedupeCommands([...clientCommands(), ...mapped]);
+  return dedupeCommands([...clientCommands(harness), ...mapped]);
 }
 
 export async function listSlashCommands(source: HarnessSource): Promise<SlashCommand[]> {
   const found = await invoke<SlashCommand[]>('slash_commands', { harness: source.harness, cwd: source.cwd }).catch(() => []);
-  return dedupeCommands([...clientCommands(), ...builtIns(source.harness), ...found]);
+  return dedupeCommands([...clientCommands(source.harness), ...builtIns(source.harness), ...found]);
 }
 
 export function matchSlashCommands(commands: readonly SlashCommand[], query: string): SlashCommand[] {

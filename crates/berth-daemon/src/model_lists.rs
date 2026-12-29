@@ -117,7 +117,10 @@ impl ModelLists {
                 })
             })
             .collect();
-        json!({ "providers": rows })
+        let profiles: Vec<_> = crate::acp::providers::chat_profiles(config)
+            .map(|p| json!({"id": p.id, "name": p.name, "kind": AgentKind::of_provider(&p.id)}))
+            .collect();
+        json!({ "providers": rows, "profiles": profiles })
     }
 
     pub fn cached_options(

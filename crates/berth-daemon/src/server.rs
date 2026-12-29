@@ -76,7 +76,9 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                 ServerEvent::Snapshot { .. }
                 | ServerEvent::EntityUpserted { .. }
                 | ServerEvent::OrphanedSessions { .. }
-                | ServerEvent::AcpQueueCleared { .. } => encode_named_frame(&ev),
+                | ServerEvent::AcpQueueCleared { .. }
+                | ServerEvent::AcpSessionChanged { .. }
+                | ServerEvent::AcpSessionState { .. } => encode_named_frame(&ev),
                 _ => encode_frame(&ev),
             };
             let frame = match encoded {
@@ -129,6 +131,7 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                     profile_handoff = matches!(
                         protocol_version,
                         PROTOCOL_VERSION
+                            | berth_core::ORIGIN_PROTOCOL_VERSION
                             | SCOPED_CHANNEL_PROTOCOL_VERSION
                             | AGENT_CHANNEL_KEYS_PROTOCOL_VERSION
                             | PROFILE_HANDOFF_PROTOCOL_VERSION
@@ -1193,23 +1196,30 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                     text,
                     attachments,
                 } => {
-                    let daemon = daemon.clone();
-                    let out_tx = out_tx.clone();
-                    let by = daemon.actor_of(origin.as_ref());
-                    tokio::spawn(async move {
-                        let asked = daemon.questions_before_prompt(&agent, Some(&text));
-                        let sent = daemon
-                            .acp_prompt_interactive(&agent, &text, attachments)
-                            .await;
-                        let closes = matches!(sent, Ok(Delivered::Prompt | Delivered::Clear));
-                        if let Ok(delivered) = sent {
-                            daemon.note_delivered(&agent, delivered, !asked.is_empty(), by);
-                        }
-                        reply_done(&out_tx, req_id, sent.map(|_| ())).await;
-                        if closes {
-                            daemon.close_questions(asked).await;
-                        }
-                    });
+                    submit_prompt(
+                        &daemon,
+                        &out_tx,
+                        req_id,
+                        agent,
+                        text,
+                        daemon.actor_of(origin.as_ref()),
+                        PromptDelivery::Interactive(attachments),
+                    );
+                }
+                ClientRequest::QueueAcpPrompt {
+                    req_id,
+                    agent,
+                    text,
+                } => {
+                    submit_prompt(
+                        &daemon,
+                        &out_tx,
+                        req_id,
+                        agent,
+                        text,
+                        daemon.actor_of(origin.as_ref()),
+                        PromptDelivery::AfterTurn,
+                    );
                 }
                 ClientRequest::AcpEditQueued {
                     req_id,
@@ -1373,6 +1383,16 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                     reply_history(&out_tx, req_id, paged_history, move || {
                         daemon.acp_history_search(req_id, agent, query, after)
                     });
+                }
+                ClientRequest::InspectSession { req_id, id } => {
+                    let state = Box::new(daemon.acp_session(&id));
+                    let _ = out_tx
+                        .send(ServerEvent::AcpSessionState {
+                            req_id,
+                            agent: id,
+                            state,
+                        })
+                        .await;
                 }
                 ClientRequest::AcpSessionState { req_id, agent } => {
                     let state = Box::new(daemon.acp_session(&agent));
@@ -1801,7 +1821,7 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                 } => {
                     // Logged by mode only — never the prompt text.
                     let result = daemon
-                        .spawn_sibling_agent(&id, kind, &starting_prompt, worktree.as_ref())
+                        .spawn_sibling_agent(&id, kind, None, &starting_prompt, worktree.as_ref())
                         .await;
                     match &result {
                         Ok(berth_core::EntityId::Agent(agent)) => tracing::info!(
@@ -1820,6 +1840,24 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                         ),
                         Ok(_) => unreachable!("SpawnSiblingAgent returned a non-agent id"),
                     }
+                    reply(&out_tx, req_id, result.map(Some)).await;
+                }
+                ClientRequest::SpawnSiblingChat {
+                    req_id,
+                    id,
+                    provider,
+                    starting_prompt,
+                    worktree,
+                } => {
+                    let result = daemon
+                        .spawn_sibling_agent(
+                            &id,
+                            None,
+                            Some(&provider),
+                            &starting_prompt,
+                            worktree.as_ref(),
+                        )
+                        .await;
                     reply(&out_tx, req_id, result.map(Some)).await;
                 }
                 ClientRequest::EnterWorktree {
@@ -2229,6 +2267,46 @@ async fn reply_router_config(
         },
     };
     let _ = out_tx.send(ev).await;
+}
+
+enum PromptDelivery {
+    Interactive(Vec<berth_core::acp::AttachmentUpload>),
+    AfterTurn,
+}
+
+fn submit_prompt(
+    daemon: &Arc<Daemon>,
+    out_tx: &mpsc::Sender<ServerEvent>,
+    req_id: u64,
+    agent: berth_core::AgentId,
+    text: String,
+    by: berth_hub::FactoryActor,
+    delivery: PromptDelivery,
+) {
+    let daemon = daemon.clone();
+    let out_tx = out_tx.clone();
+    tokio::spawn(async move {
+        let asked = daemon.questions_before_prompt(&agent, Some(&text));
+        let sent = match delivery {
+            PromptDelivery::Interactive(attachments) => {
+                daemon
+                    .acp_prompt_interactive(&agent, &text, attachments)
+                    .await
+            }
+            PromptDelivery::AfterTurn if text.trim_start().starts_with('/') => {
+                Err(anyhow::anyhow!("use send for slash commands"))
+            }
+            PromptDelivery::AfterTurn => daemon.acp_prompt_with(&agent, &text, Vec::new()).await,
+        };
+        let closes = matches!(sent, Ok(Delivered::Prompt | Delivered::Clear));
+        if let Ok(delivered) = sent {
+            daemon.note_delivered(&agent, delivered, !asked.is_empty(), by);
+        }
+        reply_done(&out_tx, req_id, sent.map(|_| ())).await;
+        if closes {
+            daemon.close_questions(asked).await;
+        }
+    });
 }
 
 async fn reply_done(out_tx: &mpsc::Sender<ServerEvent>, req_id: u64, result: anyhow::Result<()>) {

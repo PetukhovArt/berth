@@ -100,12 +100,15 @@ const nativeSkills = computed(() => new Map(commands.value.filter(command => !co
 const skillMirror = useTemplateRef<HTMLElement>('skillMirror');
 const inputWidth = shallowRef(0);
 const promptParts = computed<(PromptPart & { command?: boolean })[]>(() => {
-  const full = draft.value.trim();
+  const text = draft.value.trim();
+  const full = props.slashSource?.harness === 'codex' ? /^\/goal(?=\s)/i.exec(text)?.[0] ?? text : text;
   const leading = SLASH_QUERY.exec(full)?.[1]?.toLowerCase();
   if (leading && !nativeSkills.value.has(leading)
     && (actionOf(leading) || visibleCommands.value.some((entry) => !entry.action && entry.name.toLowerCase() === leading))) {
     const start = draft.value.indexOf('/');
-    return [{ text: draft.value.slice(0, start) }, { text: full, command: true }, { text: draft.value.slice(start + full.length) }];
+    const rest = draft.value.slice(start + full.length);
+    const parts = promptSkillParts(rest, nativeSkills.value);
+    return [{ text: draft.value.slice(0, start) }, { text: full, command: true }, ...(parts.length ? parts : [{ text: rest }])];
   }
   return promptSkillParts(draft.value, nativeSkills.value);
 });

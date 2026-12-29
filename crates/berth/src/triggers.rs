@@ -17,7 +17,9 @@ pub struct TriggerTargetArgs {
 pub fn parse_span(s: &str) -> Result<Duration, String> {
     let s = s.trim();
     let split = s.len().saturating_sub(1);
-    let (digits, unit) = s.split_at(split);
+    let (digits, unit) = s
+        .split_at_checked(split)
+        .ok_or_else(|| format!("invalid duration `{s}`"))?;
     let n: u64 = digits
         .parse()
         .map_err(|_| format!("`{s}` is not a span like 30m, 2h or 1d"))?;
@@ -28,7 +30,9 @@ pub fn parse_span(s: &str) -> Result<Duration, String> {
         "d" => 86_400,
         _ => return Err(format!("`{s}` is not a span like 30m, 2h or 1d")),
     };
-    Ok(Duration::from_secs(n * unit))
+    n.checked_mul(unit)
+        .map(Duration::from_secs)
+        .ok_or_else(|| format!("duration `{s}` is too long"))
 }
 
 fn target(args: TriggerTargetArgs) -> Result<TriggerTarget> {
@@ -193,6 +197,8 @@ mod tests {
         assert_eq!(parse_span("30m").unwrap(), Duration::from_secs(1800));
         assert_eq!(parse_span("1d").unwrap(), Duration::from_secs(86_400));
         assert!(parse_span("soon").is_err());
+        assert!(parse_span("15м").is_err());
+        assert!(parse_span("18446744073709551615d").is_err());
         assert!(parse_span("").is_err());
     }
 }

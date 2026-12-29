@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { X } from '../../../shared/ui/icons';
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue';
+import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
+import { Pencil, X } from '../../../shared/ui/icons';
 import { VButton, VInputText, VListbox, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import ErrorInline from '../../../shared/ui/ErrorInline.vue';
 import { describeError, jiraSearch, reloadWhenRecovered, type JiraIssueSummary } from '../../../shared/api/connectors/api';
@@ -227,7 +228,18 @@ function commitEdit() {
   }
 }
 
-function removeFilter(filter: Filter) {
+const confirmDelete = useTemplateRef<InstanceType<typeof ConfirmPopover>>('confirmDelete');
+const deleting = ref<Filter | null>(null);
+
+function askDelete(filter: Filter, event: MouseEvent) {
+  deleting.value = filter;
+  confirmDelete.value?.show(event.currentTarget as HTMLElement);
+}
+
+function removeFilter() {
+  const filter = deleting.value;
+  if (!filter) return;
+  confirmDelete.value?.hide();
   custom.value = custom.value.filter((item) => item.id !== filter.id);
   if (activeId.value === filter.id) activeId.value = null;
 }
@@ -247,6 +259,7 @@ onMounted(() => void load(false));
 
 <template>
   <div ref="root" class="jira-issues" tabindex="0" data-testid="jira-issues" @keydown="onKey">
+    <ConfirmPopover ref="confirmDelete" :question="t('jira.list.deleteFilterQuestion', { name: deleting?.name ?? '' })" testid="jira-filter-delete-confirm" @confirm="removeFilter" @cancel="deleting = null" />
     <div class="layout vr-split">
       <aside class="filters vr-split-aside" :aria-label="t('jira.list.filters')">
         <div class="group-title">{{ t('jira.list.filters') }}</div>
@@ -273,8 +286,10 @@ onMounted(() => void load(false));
             />
             <span v-else class="filter-row vr-reveal-host">
               <span v-tooltip="jqlOf(option.value)" class="filter-name" @dblclick="startRename(filterOf(option.value))">{{ option.label }}</span>
-              <VButton v-tooltip="t('common.rename')" class="vr-reveal" size="small" text severity="secondary" label="✎" :aria-label="t('jira.list.renameFilter')" @click.stop="startRename(filterOf(option.value))" />
-              <VIconButton :tip="t('common.delete')" class="vr-reveal" :label="t('jira.list.deleteFilter')" @click.stop="removeFilter(filterOf(option.value))">
+              <VIconButton :tip="t('common.rename')" class="vr-reveal" :label="t('jira.list.renameFilter')" @click.stop="startRename(filterOf(option.value))">
+                <template #icon><Pencil :size="14" /></template>
+              </VIconButton>
+              <VIconButton :tip="t('common.delete')" class="vr-reveal" :label="t('jira.list.deleteFilter')" @click.stop="askDelete(filterOf(option.value), $event)">
                 <template #icon><X :size="14" /></template>
               </VIconButton>
             </span>
@@ -425,7 +440,6 @@ onMounted(() => void load(false));
   margin-top: var(--vr-space-2);
   color: var(--vr-color-text-muted);
   font-size: var(--vr-font-size-2xs);
-  text-transform: uppercase;
 }
 
 .filter-name {
@@ -544,7 +558,6 @@ col.c-updated { width: 120px; }
   font-size: var(--vr-font-size-2xs);
   font-weight: 600;
   text-align: left;
-  text-transform: uppercase;
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;

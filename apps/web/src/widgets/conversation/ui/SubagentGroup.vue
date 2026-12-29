@@ -8,7 +8,7 @@ import { durationLabel } from '../model/duration';
 import type { SessionActivity } from '../model/sessionActivities';
 import SubagentRow from './SubagentRow.vue';
 
-const props = defineProps<{ agents: readonly Subagent[]; now: number; openable: boolean; sheet?: boolean; activities?: readonly SessionActivity[] }>();
+const props = defineProps<{ label?: string; agents: readonly Subagent[]; now: number; openable: boolean; sheet?: boolean; activities?: readonly SessionActivity[] }>();
 const emit = defineEmits<{ open: [callId: string] }>();
 
 const { t } = useI18n();
@@ -66,7 +66,7 @@ const seconds = computed(() => subagentsSeconds(props.agents, props.now));
       <span class="body">
         <Bot v-if="agents.length" :size="13" class="bot" />
         <SquareTerminal v-else :size="13" class="bot" />
-        <span class="summary" data-testid="subagent-group-summary">{{ activityRows.length ? t('chat.childActivities.group', { count: activityRows.length + agents.length }) : t('chat.subagents.group', { count: agents.length }) }}</span>
+        <span class="summary" data-testid="subagent-group-summary">{{ label ?? t('chat.childActivities.subagents') }}</span>
         <span class="chips">
           <span v-for="chip in chips" :key="chip.state" class="chip" :data-state="chip.state" data-testid="subagent-group-chip">
             <span class="dot" aria-hidden="true" />
@@ -162,12 +162,15 @@ const seconds = computed(() => subagentsSeconds(props.agents, props.now));
 }
 
 .summary {
-  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chips {
   display: flex;
-  flex: 1;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   gap: var(--vr-space-1) var(--vr-space-2);
   min-width: 0;

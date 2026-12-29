@@ -14,7 +14,7 @@ const ORDER = { approved: 0, pending: 1, revoked: 2, unknown: 3 } as const;
 const { t, formatDate } = useI18n();
 const { busy, errors, run } = useChanges();
 const confirm = useTemplateRef<InstanceType<typeof ConfirmPopover>>('confirm');
-const revoking = shallowRef<HubMember | null>(null);
+const revoking = shallowRef<{ member: HubMember; session?: HubMemberSession } | null>(null);
 const revision = shallowRef(0);
 const open = shallowRef<ReadonlySet<string>>(new Set());
 
@@ -26,10 +26,6 @@ function toggle(member: HubMember) {
   open.value = next;
 }
 
-async function endSession(member: HubMember, session: HubMemberSession) {
-  await run(member.id, { RevokeSession: { session: session.id } });
-}
-
 const rows = computed(() => [...props.members].sort((a, b) => ORDER[a.status] - ORDER[b.status]));
 const waiting = computed(() => props.members.filter((member) => member.status === 'pending').length);
 
@@ -38,16 +34,16 @@ async function setRole(member: HubMember, role: string) {
   if (!(await run(member.id, { SetRole: { member: member.id, role } }))) revision.value++;
 }
 
-function askRevoke(member: HubMember, event: MouseEvent) {
+function askRevoke(member: HubMember, event: MouseEvent, session?: HubMemberSession) {
   const target = event.currentTarget as HTMLElement;
-  revoking.value = member;
+  revoking.value = session ? { member, session } : { member };
   setTimeout(() => confirm.value?.show(target), 0);
 }
 
 async function confirmRevoke() {
-  const member = revoking.value;
-  if (!member) return;
-  await run(member.id, { Revoke: { member: member.id } });
+  if (!revoking.value) return;
+  const { member, session } = revoking.value;
+  await run(member.id, session ? { RevokeSession: { session: session.id } } : { Revoke: { member: member.id } });
   confirm.value?.hide();
 }
 </script>
@@ -121,7 +117,7 @@ async function confirmRevoke() {
                 text
                 :disabled="busy.has(member.id)"
                 :data-testid="`hub-admin-session-end-${session.id}`"
-                @click="endSession(member, session)"
+                @click="askRevoke(member, $event, session)"
               />
             </li>
           </ul>
@@ -130,10 +126,10 @@ async function confirmRevoke() {
     </ul>
     <ConfirmPopover
       ref="confirm"
-      :question="t('hub.members.revokeQuestion', { name: revoking?.name ?? '' })"
-      :confirm-label="t('hub.members.revokeConfirm')"
-      :busy="revoking ? busy.has(revoking.id) : false"
-      testid="hub-admin-member-revoke-confirm"
+      :question="revoking?.session ? t('hub.members.endSessionQuestion', { name: revoking.member.name, label: revoking.session.label }) : t('hub.members.revokeQuestion', { name: revoking?.member.name ?? '' })"
+      :confirm-label="t(revoking?.session ? 'hub.members.endSession' : 'hub.members.revokeConfirm')"
+      :busy="revoking ? busy.has(revoking.member.id) : false"
+      :testid="revoking?.session ? 'hub-admin-session-end-confirm' : 'hub-admin-member-revoke-confirm'"
       @confirm="confirmRevoke"
       @cancel="revoking = null"
     />

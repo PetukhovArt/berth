@@ -7,6 +7,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tokio::sync::mpsc;
 
+mod subagents;
+use subagents::Subagents;
+
 const ORCHESTRATOR_PLANNER_OPT: &str = "orchestrator_planner";
 const ORCHESTRATOR_EXECUTOR_OPT: &str = "orchestrator_executor";
 const PLANNER_BASES: [&str; 4] = [
@@ -49,11 +52,18 @@ pub(super) fn steering(mut native: Wire, settings_path: Option<PathBuf>) -> Wire
                 frame = native.inbound.recv() => {
                     match frame {
                         Some(WireIn::Line { text, read_at }) => {
-                            if let Some(text) = steering.inbound(text) {
+                            if let Some(text) = steering.inbound(text, |text| {
+                                let _ = to_chat.send(WireIn::Line { text, read_at });
+                            }) {
                                 let _ = to_chat.send(WireIn::Line { text, read_at });
                             }
                         }
                         Some(exited @ WireIn::Exited(_)) => {
+                            if let Some(turn) = steering.turn.take() {
+                                turn.subagents.finish("stopped", |text| {
+                                    let _ = to_chat.send(WireIn::line(text));
+                                });
+                            }
                             let _ = to_chat.send(exited);
                             break;
                         }
@@ -82,6 +92,7 @@ struct Steering {
 }
 
 struct Turn {
+    subagents: Subagents,
     original: u64,
     latest: u64,
     pending: HashSet<u64>,
@@ -119,8 +130,9 @@ impl Steering {
                 }
                 self.option_requests.insert(id);
             }
-            Some("session/prompt") if self.enabled => {
+            Some("session/prompt") => {
                 self.turn = Some(Turn {
+                    subagents: Subagents::new(&frame["params"]["sessionId"]),
                     original: id,
                     latest: id,
                     pending: HashSet::from([id]),
@@ -129,7 +141,7 @@ impl Steering {
                 });
             }
             Some(STEER) => {
-                let Some(turn) = self.turn.as_mut() else {
+                let Some(turn) = self.turn.as_mut().filter(|_| self.enabled) else {
                     return (
                         None,
                         Some(json!({
@@ -328,10 +340,13 @@ impl Steering {
         ]
     }
 
-    fn inbound(&mut self, line: String) -> Option<String> {
+    fn inbound(&mut self, line: String, mut send: impl FnMut(String)) -> Option<String> {
         let Ok(mut frame) = serde_json::from_str::<Value>(&line) else {
             return Some(line);
         };
+        if let Some(turn) = &mut self.turn {
+            turn.subagents.observe(&frame, &mut send);
+        }
         if frame.get("method").and_then(Value::as_str) == Some("session/update")
             && frame
                 .pointer("/params/update/sessionUpdate")
@@ -397,6 +412,12 @@ impl Steering {
         }
         let turn = self.turn.take().unwrap();
         let mut reply = turn.steer_failure.or(turn.latest_reply).unwrap();
+        let status = match reply["result"]["stopReason"].as_str() {
+            _ if reply.get("error").is_some() => "failed",
+            Some("end_turn") => "completed",
+            _ => "stopped",
+        };
+        turn.subagents.finish(status, send);
         reply["id"] = json!(turn.original);
         Some(reply.to_string())
     }
@@ -570,7 +591,7 @@ mod tests {
         assert!(forwarded.is_some());
 
         let inbound = steering
-            .inbound(sample_session_new().to_string())
+            .inbound(sample_session_new().to_string(), |_| {})
             .expect("session/new passed through");
         let parsed: Value = serde_json::from_str(&inbound).unwrap();
         let opts = parsed["result"]["configOptions"].as_array().unwrap();
@@ -635,6 +656,7 @@ mod tests {
                     }
                 })
                 .to_string(),
+                |_| {},
             )
             .expect("notification passed through");
         let notif_parsed: Value = serde_json::from_str(&notif).unwrap();

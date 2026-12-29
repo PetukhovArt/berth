@@ -6,13 +6,30 @@
 - Added Redo in the Factory editor and separate undo steps for connection, movement and property changes.
 - Added a blank Factory canvas with a library of steps to drag into a new workflow.
 - Added drag handles to reconnect or detach Factory transitions, including approval and rejection paths.
-- Added a creation source to new sessions and to the JSON output of `berth sessions`.
+- Added a creation source to new sessions and to the JSON output of `berth sessions` and `berth inspect`.
+- Added `berth profiles` and `berth switch-profile` to continue a chat on another account. Session listings now include the profile ID.
+- Added `--profile` to `start` and `spawn` to select a chat profile.
+- Added session filters, tabular output, project and worktree listings, and session inspection including subagents and queued messages.
+- Added `wait`, `watch` and `transcript --last` to follow several sessions and collect replies.
+- Added targeted CLI controls for renaming, stopping, restarting, ending and archiving sessions, changing model and effort, compacting context and managing queued prompts.
+- Added CLI commands to read a session's Worktree diff and list checkpoints.
+- Added MCP tools to launch, inspect, wait for and control other sessions, discover projects and switch chat profiles.
+- Added CLI diagnostics for daemon status, configuration, executable availability, log categories and Hub usage.
+- Added shell completions for PowerShell, Bash, Zsh, Fish and Elvish.
+- Added `berth queue <session> add` for follow-up messages that should wait for the current response to finish.
+- Added active subagents above the chat composer and in the phone session header for Codex, Claude Code and Antigravity.
+- Added the chat profile to the desktop session header when the agent has multiple accounts.
 - Changed `berth --help` to grouped topics (`berth help session|channels|automation|team|system` and `--all`), generated `docs/cli.md` directly from CLI definitions, and replaced long Claude-only agent guidance with a 2-line runtime CLI pointer across agents.
 - Changed CLI lifecycle and grouping to `berth end [session]`, `berth daemon stop`, `berth factory`, and global `--json`, keeping hidden compatibility aliases for `berth kill`, `berth end-session`, `berth factory-review-route`, `berth rules retry|decide|tell|propose`, and `berth channel post`.
 - Changed desktop chats to leave the changed file list in Changes when that panel is available.
 - Changed Memory to omit provider quota windows.
 - Changed Quick Open and Search to use compact rows and keep the selected category when opening the full results.
 - Changed session search to show manually created sessions first and sort each group by most recent activity.
+- Changed search hints to avoid repeating the available scopes.
+- Changed the chat timer to show hours for long runs and hide the Escape hint on touch screens.
+- Changed Getting Started and session hints to use shorter instructions and hide keyboard shortcuts on touch screens.
+- Changed Jira filter deletion and Team Hub session revocation to ask for confirmation.
+- Changed chat and Jira headings to use sentence case.
 - Fixed dictated text remaining in the composer after sending with Enter.
 - Fixed missing subscription limits in the New Session agent list and below the selected agent.
 - Fixed chats losing their reading position when returning from Settings.
@@ -26,6 +43,19 @@
 - Fixed the Factory editor blocking deletion of linked steps. Undo restores removed steps and their connections.
 - Fixed overlapping Factory connection handles when a transition skips a step.
 - Fixed the Factory inspector hiding newly dropped steps on narrow screens.
+- Fixed missing `/goal` highlighting in Codex chat when typing a goal.
+- Fixed the phone Projects drawer showing session status groups instead of the project tree.
+- Windows: Fixed a stack overflow when starting a debug build of the expanded CLI.
+- Windows: Fixed the first MCP request failing when PowerShell sends a UTF-8 byte order mark.
+- Fixed clipped theme colors, previews and setting values on narrow screens.
+- Fixed duplicate team settings headings and hid the external editor action when unavailable.
+- Fixed Ctrl+Space shortcuts such as Diff so the second key works with Ctrl held or released.
+- Fixed new Codex replies splitting around commands, notices and follow-up messages.
+- Fixed chat replies showing an internal profile ID instead of the agent name.
+- Fixed long file paths hiding the end of the new filename in Diff.
+- Fixed long terminal reply options overflowing narrow panels.
+- Fixed keyboard access to locked controls when settings.json contains invalid JSON.
+- Fixed session filters showing stopped sessions under Idle instead of Closed.
 
 ## 0.31.0 (2026-12-28)
 

@@ -8,11 +8,11 @@ Global `--json` requests JSON output; JSON commands print `{"ok": true, ...}` on
 ## Session
 
 ```sh
-berth rename <title...> [--force]             # title current session
+berth rename <title...> [options]             # title current session
 berth worktree [name...] [--base <ref>]       # move current session to a worktree (stops turn)
 berth enter <dir>                             # move current session to another repo (stops turn)
 berth spawn <task...> [options]               # start a sibling agent session in this worktree
-berth end [session]                           # end current session after turn, or end <session>
+berth end [session] [--now] [--dry-run]       # end current session after turn, or end <session>
 berth workspace-worktree write <project>      # make project writable in session
 berth workspace-worktree read <project>       # add read-only project to session
 berth workspace-worktree refresh              # update shared read checkouts
@@ -20,13 +20,33 @@ berth workspace-worktree list                 # list workspace worktrees (JSON)
 berth start <project> <prompt...> [options]   # start a session in a project (JSON)
 berth resume <session> [prompt...] [options]  # resume stopped session or conversation (JSON)
 berth send <session> <text...> [--no-enter]   # send message to running session (JSON)
-berth sessions [--all]                        # list sessions (JSON)
+berth sessions [options]                      # List sessions as JSON (live ones; --all adds ended and archived)
 berth attention                               # list sessions waiting on you (JSON)
 berth overlaps [--session <session>]          # list overlapping module edits (JSON)
 berth search [query...] [options]             # search indexed conversations (JSON)
-berth transcript <session> [options]          # read conversation messages (JSON)
+berth transcript <session> [options]          # Read a bounded slice of messages from an indexed or live conversation transcript; prints JSON
 berth models [--kind <kind>]                  # list available models and efforts (JSON)
 berth limits                                  # show subscription limit windows (JSON)
+berth inspect <session>                       # Read session state, profile, usage and context without waking the agent
+berth subagents <session>                     # List active chat subagents
+berth queue <session> [--dry-run]             # Read or change the chat queue by stable message id
+berth queue <session> add <text...>           # Submit text after the current turn even when live steering is available
+berth queue <session> edit <id> <text...>     # Replace a queued prompt by id
+berth queue <session> remove <id>             # Remove a queued prompt by id
+berth queue <session> send-now <id>           # Send a queued prompt immediately
+berth stop <session> [--dry-run]              # Cancel the current chat turn and clear queued prompts, keeping the session open
+berth restart <session> [--dry-run]           # Restart a session, resuming its saved conversation if available
+berth archive <session> [--dry-run]           # Stop and archive a session
+berth unarchive <session> [--dry-run]         # Remove a session from the archive
+berth model <session> <model> [--dry-run]     # Change the model of an idle session (restarts a terminal agent)
+berth effort <session> <effort> [--dry-run]   # Change the reasoning effort of an idle chat
+berth compact <session> [--dry-run]           # Request context compaction on a supported chat
+berth checkpoints <session>                   # List the checkpoints of a session
+berth diff <session>                          # Show tracked edits and untracked file names in the session worktree
+berth wait <session...> [options]             # Wait for all or any named sessions to finish, fail or need input. Prints JSON
+berth watch [session...] [options]            # Stream session statuses, chat answers and tool updates as JSON Lines
+berth switch-profile <session> <profile> [options]  # Continue an idle chat in a new session on another profile, keeping the original
+berth profiles [--check]                      # List enabled chat profiles by id, name and harness as JSON
 ```
 
 ## Channels
@@ -109,6 +129,7 @@ berth apps list                             # list Apps from Hub Store copy
 berth apps rm <scope> <name>                # delete App by scope and name
 berth apps fork <name>                      # fork default App into personal scope
 berth apps rebase <name>                    # rebase forked App onto bundled default
+berth usage [--since <since>]               # Show Hub model usage for team accounts (same as access usage)
 berth access                                # show workspace model access (JSON)
 berth access set <scope> <kinds...>         # set allowed model access kinds
 berth access account add <name> [options]   # add gateway or service account (secret on stdin)
@@ -120,6 +141,15 @@ berth access usage [options]                # show team account token usage and 
 ## System
 
 ```sh
+berth projects                            # List registered projects
+berth worktrees [--project <project>]     # List worktrees and the open sessions in each
+berth status                              # Show daemon connectivity and session counts without starting it
+berth doctor                              # Check daemon connectivity, local config and Git availability
+berth version                             # Show this CLI's version and daemon protocol number
+berth config get <key>                    # Read a public flag, number or session timeout, including defaults
+berth config validate                     # Check config.json syntax, field types and session timeouts
+berth logs [session] [options]            # Classify recent log lines without printing their contents
+berth completions <shell>                 # Print shell completions for berth without changing your shell profile
 berth add [path]                          # add a git repo as a project (or berth <dir>)
 berth workspace add <name>                # create workspace
 berth workspace open <name>               # set default workspace

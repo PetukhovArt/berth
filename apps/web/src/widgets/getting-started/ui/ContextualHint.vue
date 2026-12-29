@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Info, X } from '../../../shared/ui/icons';
+import { X } from '../../../shared/ui/icons';
 import { VButton, VIconButton } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { openGettingStarted } from '../model/guide';
@@ -25,9 +25,7 @@ function preventFocusSteal(event: MouseEvent) {
       data-testid="contextual-hint"
     >
       <div class="top">
-        <Info :size="15" class="glyph" aria-hidden="true" />
         <span class="title">{{ hint.title }}</span>
-        <kbd v-if="hint.shortcut" class="key vr-key-hint">{{ hint.shortcut }}</kbd>
         <VIconButton
           class="dismiss"
           :label="t('workbench.hints.dismiss')"
@@ -40,6 +38,7 @@ function preventFocusSteal(event: MouseEvent) {
       </div>
       <p class="body">{{ hint.body }}</p>
       <div class="actions">
+        <kbd v-if="hint.shortcut" class="key vr-key-hint">{{ hint.shortcut }}</kbd>
         <VButton
           class="guide"
           text
@@ -82,11 +81,6 @@ function preventFocusSteal(event: MouseEvent) {
   min-width: 0;
 }
 
-.glyph {
-  flex: none;
-  color: var(--vr-color-accent);
-}
-
 .title {
   flex: 1;
   min-width: 0;
@@ -96,7 +90,7 @@ function preventFocusSteal(event: MouseEvent) {
 }
 
 .key {
-  flex: none;
+  overflow-wrap: anywhere;
   padding: 1px 5px;
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-2xs);
@@ -118,10 +112,13 @@ function preventFocusSteal(event: MouseEvent) {
 
 .actions {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--vr-space-2);
 }
 
 .guide {
+  margin-inline-start: auto;
   font-size: var(--vr-font-size-xs);
 }
 

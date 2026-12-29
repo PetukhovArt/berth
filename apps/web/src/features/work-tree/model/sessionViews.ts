@@ -118,7 +118,8 @@ const ARCHIVE = new Set(['archived', 'archived-external']);
 const viewStatus = (node: WorkNode, state?: SessionState): ViewStatus => {
   const status = state?.status ?? node.data?.session?.status ?? node.data?.external?.status;
   if (ARCHIVE.has(node.kind)) return 'archived';
-  if (node.kind === 'ended-session' || status === 'closed') return 'closed';
+  const alive = state?.alive ?? node.data?.session?.alive ?? node.data?.external?.running;
+  if (!alive || node.kind === 'ended-session' || status === 'closed') return 'closed';
   if (status === 'running') return 'running';
   if (status === 'needs_feedback' || status === 'limit') return 'replies';
   return 'idle';

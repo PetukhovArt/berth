@@ -12,10 +12,14 @@ use berth_core::{AgentKind, EntryKind};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
+mod operations;
+use operations::Operation;
+
 const DEFAULT_PROTOCOL: &str = "2025-06-18";
 
-pub trait Backend {
-    fn sessions(&self, all: bool, only_attention: bool) -> Result<Value>;
+trait Backend {
+    fn operate(&self, op: Operation) -> Result<Value>;
+    fn sessions(&self, filters: sessions::Filters, only_attention: bool) -> Result<Value>;
     fn send(&self, session: &str, text: &str, submit: bool) -> Result<Value>;
     fn notes(&self, session: Option<&str>) -> Result<Value>;
     fn post(
@@ -44,8 +48,16 @@ struct Daemon {
 }
 
 impl Backend for Daemon {
-    fn sessions(&self, all: bool, only_attention: bool) -> Result<Value> {
-        self.rt.block_on(sessions::list(all, only_attention))
+    fn operate(&self, op: Operation) -> Result<Value> {
+        self.rt.block_on(op.execute())
+    }
+
+    fn sessions(&self, filters: sessions::Filters, only_attention: bool) -> Result<Value> {
+        if only_attention {
+            self.rt.block_on(sessions::list(false, true))
+        } else {
+            self.rt.block_on(filters.query())
+        }
     }
 
     fn send(&self, session: &str, text: &str, submit: bool) -> Result<Value> {
@@ -106,14 +118,18 @@ impl Backend for Daemon {
 fn tool_list() -> Value {
     let kinds: Vec<&str> = AgentKind::NATIVE.iter().map(|k| k.as_str()).collect();
     let searchable_kinds: Vec<&str> = SEARCHABLE_KINDS.iter().map(|k| k.as_str()).collect();
-    json!([
+    let mut list = json!([
         {
             "name": "berth_sessions",
             "description": "List the Berth sessions (agents) as JSON: id, name, status, attention, alive, kind, workspace, project, branch and path.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "all": { "type": "boolean", "description": "Include ended and archived sessions" }
+                    "all": { "type": "boolean", "description": "Include ended and archived sessions" },
+                    "project": {"type":"string"},
+                    "profile": {"type":"string"},
+                    "kind": {"type":"string"},
+                    "status": {"type":"string","description":"idle, closed, archived or an exact agent status"}
                 }
             }
         },
@@ -166,6 +182,7 @@ fn tool_list() -> Value {
                 "type": "object",
                 "properties": {
                     "project": { "type": "string", "description": "Project name as Berth shows it, its repo directory or one of its worktree directories" },
+                    "profile": {"type":"string","description":"Chat profile id or unique name from berth_profiles"},
                     "prompt": { "type": "string", "description": "The task the session starts on" },
                     "worktree": { "type": "string", "description": "Branch whose worktree the session runs in; created with the branch when there is none (default: the Root Worktree)" },
                     "base": { "type": "string", "description": "Start point of a new worktree branch (default: worktree_base in the config, else develop, main or master)" },
@@ -252,6 +269,7 @@ fn tool_list() -> Value {
                 "type": "object",
                 "properties": {
                     "session": { "type": "string", "description": "Conversation id, unique id prefix, or Berth session id/name" },
+                    "last": {"type":"boolean","description":"Return the latest assistant reply"},
                     "kind": { "type": "string", "enum": searchable_kinds, "description": "Disambiguate by Agent Kind" },
                     "limit": { "type": "integer", "description": "Maximum messages to return (default 50, max 200)" },
                     "reach": { "type": "string", "description": "Center the slice around this message key" },
@@ -260,13 +278,25 @@ fn tool_list() -> Value {
                 "required": ["session"]
             }
         }
-    ])
+    ]);
+    list.as_array_mut().unwrap().extend(operations::tools());
+    list
 }
 
 fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, String> {
     let doc = match name {
-        "berth_sessions" => backend.sessions(args["all"].as_bool().unwrap_or(false), false),
-        "berth_attention" => backend.sessions(false, true),
+        "berth_sessions" => backend.sessions(
+            sessions::Filters {
+                all: args["all"].as_bool().unwrap_or(false),
+                project: args["project"].as_str().map(String::from),
+                profile: args["profile"].as_str().map(String::from),
+                kind: args["kind"].as_str().map(String::from),
+                status: args["status"].as_str().map(String::from),
+                ..Default::default()
+            },
+            false,
+        ),
+        "berth_attention" => backend.sessions(Default::default(), true),
         "berth_send" => {
             let session = args["session"].as_str().ok_or("`session` is required")?;
             let text = args["text"].as_str().ok_or("`text` is required")?;
@@ -331,6 +361,7 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
                 creation_source: berth_core::SessionCreationSource::Agent,
                 project,
                 prompt,
+                profile: operations::optional(args, "profile")?,
                 worktree: text("worktree"),
                 base: text("base"),
                 kind,
@@ -389,6 +420,7 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
                 .as_u64()
                 .map(|n| u32::try_from(n).unwrap_or(u32::MAX));
             backend.transcript(&TranscriptRequest {
+                last: args["last"].as_bool().unwrap_or(false),
                 session,
                 kind,
                 limit,
@@ -396,12 +428,12 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
                 before: text("before"),
             })
         }
-        _ => return Err(format!("unknown tool `{name}`")),
+        _ => backend.operate(operations::parse(name, args)?),
     };
     Ok(match doc {
         Ok(doc) => json!({
             "content": [{ "type": "text", "text": doc.to_string() }],
-            "isError": false,
+            "isError": doc["ok"] == false,
         }),
         Err(err) => json!({
             "content": [{ "type": "text", "text": json!({ "ok": false, "error": format!("{err:#}") }).to_string() }],
@@ -414,7 +446,7 @@ fn error(id: Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
-pub fn handle(backend: &dyn Backend, line: &str) -> Option<Value> {
+fn handle(backend: &dyn Backend, line: &str) -> Option<Value> {
     let Ok(msg) = serde_json::from_str::<Value>(line) else {
         return Some(error(Value::Null, -32700, "parse error"));
     };
@@ -440,13 +472,13 @@ pub fn handle(backend: &dyn Backend, line: &str) -> Option<Value> {
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
-pub fn serve(backend: &dyn Backend, input: impl BufRead, mut output: impl Write) -> Result<()> {
+fn serve(backend: &dyn Backend, input: impl BufRead, mut output: impl Write) -> Result<()> {
     for line in input.lines() {
         let line = line?;
         if line.trim().is_empty() {
             continue;
         }
-        if let Some(reply) = handle(backend, &line) {
+        if let Some(reply) = handle(backend, line.trim_start_matches('\u{feff}')) {
             writeln!(output, "{reply}")?;
             output.flush()?;
         }
@@ -478,7 +510,12 @@ mod tests {
     }
 
     impl Backend for Stub {
-        fn sessions(&self, all: bool, only_attention: bool) -> Result<Value> {
+        fn operate(&self, _op: Operation) -> Result<Value> {
+            Ok(json!({"ok":true}))
+        }
+
+        fn sessions(&self, filters: sessions::Filters, only_attention: bool) -> Result<Value> {
+            let all = filters.all;
             Ok(json!({ "ok": true, "sessions": [], "all": all, "attention": only_attention }))
         }
 
@@ -558,6 +595,19 @@ mod tests {
     }
 
     #[test]
+    fn powershell_utf8_preamble_allows_the_first_tool_request() {
+        let line = "\u{feff}{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n";
+        let mut bytes = vec![];
+        serve(&Stub::default(), line.as_bytes(), &mut bytes).unwrap();
+        let response: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(response["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "berth_wait"));
+    }
+
+    #[test]
     fn lists_the_tools() {
         let r = ask(
             &Stub::default(),
@@ -582,7 +632,15 @@ mod tests {
                 "berth_tracker",
                 "berth_overlaps",
                 "berth_search",
-                "berth_transcript"
+                "berth_transcript",
+                "berth_inspect",
+                "berth_wait",
+                "berth_control",
+                "berth_profiles",
+                "berth_switch_profile",
+                "berth_projects",
+                "berth_worktrees",
+                "berth_spawn"
             ]
         );
         let start = &r["result"]["tools"][5]["inputSchema"];
@@ -802,6 +860,7 @@ mod tests {
         assert_eq!(
             *stub.transcripts.borrow(),
             [TranscriptRequest {
+                last: false,
                 session: "s-1".into(),
                 kind: Some(AgentKind::Codex),
                 limit: Some(20),

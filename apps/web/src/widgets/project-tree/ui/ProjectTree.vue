@@ -43,7 +43,7 @@ const phone = useIsPhone();
 
 const dock = useDock();
 const sessions = useSessionDock();
-const { berth, nodes, tabs, activeTab } = useWorkTree();
+const { berth, directory, nodes, tabs, activeTab } = useWorkTree();
 const shownTabs = computed(() => phone.value ? [] : tabs.value);
 
 const tabOptions = computed(() => shownTabs.value.map((tab) => ({ value: tab.id, label: tab.label, title: tab.count ? `${tab.label} · ${tab.title}` : tab.label, testId: `tree-tab-${tab.id}` })));
@@ -55,7 +55,7 @@ function selectTab(id: string | string[] | null) {
 }
 
 const projectOptions = computed(() => [...(berth?.entities.value.projects.values() ?? [])]);
-const treeShown = computed(() => activeSessionView.value.group === 'worktree' || (activeSessionView.value.group === 'layout' && sessionLayout.value === 'tree'));
+const treeShown = computed(() => phone.value || activeSessionView.value.group === 'worktree' || (activeSessionView.value.group === 'layout' && sessionLayout.value === 'tree'));
 const filtering = computed(() => treeQuery.value.trim().length > 0);
 const projectsOpen = computed(() => !treeProjectsCollapsed.value || filtering.value);
 const external = useExternalSessions();
@@ -196,11 +196,11 @@ const moreItems = computed(() => {
       </MrSessionNotice>
       <ExplorerTree
         v-show="activeTab !== 'sessions' || !treeShown || projectsOpen"
-        :nodes="nodes"
+        :nodes="phone ? directory : nodes"
         :storage-key="`berth.tree.expanded.${activeTab}`"
         :label="t('workbench.tree')"
         :selected="selected"
-        :reveal-all="filtering || (activeTab === 'sessions' && sessionFiltersActive)"
+        :reveal-all="filtering || (!phone && activeTab === 'sessions' && sessionFiltersActive)"
         test-id="explorer-tree"
         @open="openLeaf"
       >

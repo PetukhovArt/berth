@@ -385,11 +385,9 @@ function onShellVisibility(visible: boolean) {
       >
         <template #icon><FileJson :size="14" /></template>
       </VButton>
-      <span v-if="!phone || canOpenExternal" v-tooltip="canOpenExternal ? t('settings.openExternalTitle') : t('settings.appOnly')" class="hint-host">
-        <VButton :label="preview ? undefined : t('settings.openExternal')" :aria-label="t('settings.openExternal')" :class="{ 'vr-compact-icon': preview }" size="small" severity="secondary" text :disabled="!canOpenExternal" data-testid="settings-open-external" @click="openExternal">
-          <template #icon><ExternalLink :size="14" /></template>
-        </VButton>
-      </span>
+      <VButton v-if="canOpenExternal" v-tooltip="t('settings.openExternalTitle')" :label="preview ? undefined : t('settings.openExternal')" :aria-label="t('settings.openExternal')" :class="{ 'vr-compact-icon': preview }" size="small" severity="secondary" text data-testid="settings-open-external" @click="openExternal">
+        <template #icon><ExternalLink :size="14" /></template>
+      </VButton>
       <VIconButton
         v-if="dialogPreview"
         class="preview-close"
@@ -441,7 +439,7 @@ function onShellVisibility(visible: boolean) {
         <BackBar v-if="!normalizedQuery" class="vr-phone-only" :title="detailTitle" @back="backToCategories" />
         <SettingsJsonEditor v-if="rawMode" name="settings.json" :text="text" :save="saveText" />
         <KeymapPanel v-else-if="showKeymap" />
-        <div v-else class="list" :class="{ locked: parseError }" data-testid="settings-list">
+        <div v-else class="list" :inert="!!parseError" data-testid="settings-list">
           <section v-if="showConnectors || showConnectorReconnect" id="settings-section-connectors" data-section="connectors" class="group" data-testid="settings-connectors">
             <ConnectorsPanel v-if="showConnectors" />
             <SectionToggle v-if="!normalizedQuery" :label="t('settings.connectorAdvanced')" :expanded="connectorAdvancedOpen" aria-controls="connectors-advanced-settings" data-testid="connectors-advanced" @click="connectorAdvancedOpen = !connectorAdvancedOpen" />
@@ -487,10 +485,6 @@ function onShellVisibility(visible: boolean) {
               <ModelAccessPanel />
             </div>
             <div id="settings-section-proposals" data-section="proposals" tabindex="-1" class="subsection">
-              <h2 class="section-heading">
-                <span>{{ t('settings.sections.team.proposals') }}</span>
-                <VTag class="section-badge" :value="t('settings.scope.org')" severity="contrast" rounded />
-              </h2>
               <SettingField :label="t('settings.sections.team.proposals')" :details="t('settings.proposals.description')" scope="org" data-testid="settings-org-proposals">
                 <VButton size="small" severity="secondary" :label="t('settings.proposals.action')" data-testid="settings-open-rules" @click="openRulesView" />
               </SettingField>
@@ -624,10 +618,6 @@ function onShellVisibility(visible: boolean) {
   max-width: 14rem;
 }
 
-.hint-host {
-  display: inline-flex;
-}
-
 .divider {
   flex: none;
   align-self: center;
@@ -705,6 +695,10 @@ h1 {
 :root[data-vr-viewport='phone'] .header > button :deep(svg) { width: 20px; height: 20px; }
 :root[data-vr-viewport='phone'] .search { min-width: 0; }
 :root[data-vr-viewport='phone'] .search-input { min-width: 0; border-radius: var(--vr-radius-full); }
+:root[data-vr-viewport='phone'] .list :deep(.vr-settings-row .p-select.vr-wrap-select .p-select-label) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 :root[data-vr-viewport='phone'] .categories {
   min-height: 0;
   gap: var(--vr-space-3);
@@ -723,7 +717,6 @@ h1 {
   font-size: var(--vr-font-size-xs);
   font-weight: 600;
   color: var(--vr-color-text-muted);
-  text-transform: uppercase;
 }
 .category-card {
   display: flex;
@@ -778,9 +771,8 @@ h1 {
   padding-block: var(--vr-space-2);
 }
 
-.list.locked {
+.list[inert] {
   opacity: 0.6;
-  pointer-events: none;
 }
 
 .group h2,
@@ -789,7 +781,6 @@ h1 {
   font-size: var(--vr-font-size-xs);
   font-weight: 600;
   color: var(--vr-color-text-muted);
-  text-transform: uppercase;
 }
 
 .subsection:focus {

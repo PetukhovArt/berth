@@ -56,6 +56,8 @@ const place = computed(() => {
 
 .text {
   flex: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-size: var(--vr-font-size-sm);
   color: var(--vr-color-text);
 }
@@ -84,12 +86,15 @@ const place = computed(() => {
 
 .actions {
   display: flex;
-  flex: none;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 10px;
 }
 
 .action {
-  flex: none;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 :root[data-vr-viewport='phone'] .strip {
@@ -141,7 +146,7 @@ const place = computed(() => {
 }
 
 :root[data-vr-viewport='phone'] .action {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: var(--vr-size-touch);
 }
 </style>

@@ -60,6 +60,7 @@ function commit() {
     <LanguageSwitch v-else-if="settingKey === 'ui.language'" :input-id="testId" />
     <VSelect
       v-else-if="def.type === 'enum'"
+      class="vr-wrap-select"
       :model-value="value"
       :options="options"
       option-label="label"

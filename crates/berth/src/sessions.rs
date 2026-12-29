@@ -32,6 +32,7 @@ pub(crate) fn session_json(
         "archived": agent.archived,
         "ended": agent.is_ended(),
         "kind": agent.kind.as_str(),
+        "profile": agent.acp_provider,
         "model": agent.model,
         "status_changed_at": agent.status_changed_at,
         "workspace": workspace.map(|w| w.name.as_str()),
@@ -59,6 +60,9 @@ pub fn sessions_document(
 }
 
 fn match_session<'a>(candidates: &[&'a Agent], query: &str) -> Result<Option<&'a Agent>> {
+    if query.trim().is_empty() {
+        bail!("session name or id cannot be empty");
+    }
     if let Some(a) = candidates.iter().find(|a| a.id.as_str() == query) {
         return Ok(Some(a));
     }
@@ -98,6 +102,12 @@ pub fn resolve_session<'a>(agents: &'a [Agent], query: &str) -> Result<&'a Agent
         .filter(|a| !(a.archived || a.is_ended()))
         .collect();
     match_session(&live, query)?.ok_or_else(|| anyhow::anyhow!("no session matches `{query}`"))
+}
+
+pub(crate) fn archived_session<'a>(agents: &'a [Agent], query: &str) -> Result<&'a Agent> {
+    let rows: Vec<_> = agents.iter().filter(|a| a.archived).collect();
+    match_session(&rows, query)?
+        .ok_or_else(|| anyhow::anyhow!("no archived session matches `{query}`"))
 }
 
 pub fn find_any_session<'a>(agents: &'a [Agent], query: &str) -> Result<Option<&'a Agent>> {
@@ -174,7 +184,7 @@ pub(crate) async fn snapshot(conn: &mut Connection) -> Result<Snapshot> {
     }
 }
 
-async fn usage_by_agent() -> HashMap<String, Value> {
+pub(crate) async fn usage_by_agent() -> HashMap<String, Value> {
     let request = ClientRequest::GetUsage {
         req_id: ONE_SHOT_REQ_ID,
         agent: None,
@@ -427,8 +437,81 @@ pub(crate) async fn send(session: &str, text: &str, submit: bool) -> Result<Valu
     }))
 }
 
-pub fn run_sessions(all: bool) -> Result<()> {
-    finish(runtime()?.block_on(list(all, false)))
+#[derive(clap::Args, Default)]
+pub(crate) struct Filters {
+    #[arg(long, help = "Include ended and archived sessions")]
+    pub all: bool,
+    #[arg(long, help = "idle, closed, archived or an exact agent status")]
+    pub status: Option<String>,
+    #[arg(long)]
+    pub project: Option<String>,
+    #[arg(long)]
+    pub profile: Option<String>,
+    #[arg(long)]
+    pub kind: Option<String>,
+    #[arg(long, conflicts_with = "json")]
+    pub table: bool,
+}
+
+fn matches_status(row: &Value, status: &str) -> bool {
+    let active = row["alive"] == true && row["archived"] != true && row["ended"] != true;
+    match status {
+        "idle" => active && matches!(row["status"].as_str(), Some("fresh" | "finished")),
+        "closed" => !active && row["archived"] != true,
+        "archived" => row["archived"] == true,
+        "running" | "needs_feedback" => active && row["status"] == status,
+        _ => row["status"] == status,
+    }
+}
+
+impl Filters {
+    pub(crate) async fn query(&self) -> Result<Value> {
+        let status = self.status.as_deref();
+        if let Some(s) = status {
+            if !matches!(s, "idle" | "closed" | "archived")
+                && berth_core::AgentStatus::parse(s).is_none()
+            {
+                bail!("unknown session status `{s}`");
+            }
+        }
+        let profile = match &self.profile {
+            Some(profile) => Some(crate::routing::resolve_profile(profile).await?),
+            None => None,
+        };
+        let mut doc = list(
+            self.all || matches!(status, Some("closed" | "archived")),
+            false,
+        )
+        .await?;
+        if let Some(rows) = doc["sessions"].as_array_mut() {
+            rows.retain(|row| {
+                status.is_none_or(|s| matches_status(row, s))
+                    && self.project.as_deref().is_none_or(|s| row["project"] == s)
+                    && self.kind.as_deref().is_none_or(|s| row["kind"] == s)
+                    && profile.as_deref().is_none_or(|s| row["profile"] == s)
+            });
+        }
+        Ok(doc)
+    }
+}
+
+pub fn run_sessions(filters: Filters) -> Result<()> {
+    match runtime()?.block_on(filters.query()) {
+        Ok(doc) if filters.table => {
+            println!("ID\tSESSION\tKIND\tPROFILE\tSTATUS\tPROJECT");
+            for row in doc["sessions"].as_array().into_iter().flatten() {
+                let columns = ["id", "name", "kind", "profile", "status", "project"].map(|k| {
+                    row[k]
+                        .as_str()
+                        .unwrap_or("-")
+                        .replace(char::is_control, " ")
+                });
+                println!("{}", columns.join("\t"));
+            }
+            Ok(())
+        }
+        result => finish(result),
+    }
 }
 
 pub fn run_attention() -> Result<()> {
@@ -540,6 +623,18 @@ mod tests {
     }
 
     #[test]
+    fn idle_excludes_closed_and_archived_agents_even_after_a_successful_turn() {
+        let mut row = json!({"status":"finished", "alive":true});
+        assert!(matches_status(&row, "idle"));
+        row["alive"] = false.into();
+        assert!(!matches_status(&row, "idle"));
+        assert!(matches_status(&row, "closed"));
+        row["archived"] = true.into();
+        assert!(!matches_status(&row, "closed"));
+        assert!(matches_status(&row, "archived"));
+    }
+
+    #[test]
     fn session_row_has_the_stable_fields() {
         let (ws, ps, wts) = world();
         let agents = vec![agent(
@@ -563,6 +658,7 @@ mod tests {
                 "archived": false,
                 "ended": false,
                 "kind": AgentKind::default().as_str(),
+                "profile": null,
                 "model": null,
                 "status_changed_at": 7,
                 "workspace": "Main",
@@ -635,6 +731,8 @@ mod tests {
         assert!(err.contains("01AAA") && err.contains("01AAB"), "{err}");
         assert!(resolve_session(&agents, "01A").is_err());
         assert!(resolve_session(&agents, "nope").is_err());
+        assert!(resolve_session(&agents[..1], "").is_err());
+        assert!(resolve_session(&agents[..1], "  ").is_err());
     }
 
     #[test]

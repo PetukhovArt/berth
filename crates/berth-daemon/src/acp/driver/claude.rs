@@ -3,12 +3,13 @@ mod defaults;
 #[cfg(test)]
 mod live;
 mod options;
+mod subagents;
 mod tools;
 
 use super::options::Model;
 use super::translator::{
-    run, text_at, Frame, Outputs, Translator, COMPACT, INCOMPATIBLE, MCP_CONTROL, MCP_STATUS,
-    REWIND, STEER, STEER_REJECTED,
+    run, str_at, text_at, Frame, Outputs, Translator, COMPACT, INCOMPATIBLE, MCP_CONTROL,
+    MCP_STATUS, REWIND, STEER, STEER_REJECTED,
 };
 use super::Driver;
 use crate::acp::providers::AcpProvider;
@@ -114,6 +115,7 @@ struct ClaudeTranslator {
     streamed: HashSet<String>,
     plan_tools: HashSet<String>,
     tasks: tools::Tasks,
+    subagents: subagents::Subagents,
     last_assistant: Option<String>,
     steered: Vec<String>,
     next_control: u64,
@@ -168,6 +170,7 @@ impl ClaudeTranslator {
             streamed: HashSet::new(),
             plan_tools: HashSet::new(),
             tasks: tools::Tasks::default(),
+            subagents: subagents::Subagents::default(),
             last_assistant: None,
             steered: Vec::new(),
             next_control: 0,
@@ -328,6 +331,8 @@ impl ClaudeTranslator {
     }
 
     fn forget_native(&mut self, out: &mut Outputs) {
+        self.subagents
+            .stop(true, |update| out.update(&self.session, update));
         self.asked.clear();
         for (_, control) in self.controls.drain() {
             if let Control::McpStatus(id) | Control::ManageMcp(id) = control {
@@ -685,6 +690,9 @@ impl ClaudeTranslator {
                         text_at(block, "name"),
                         &block["input"],
                     );
+                    if !nested && matches!(name, "Agent" | "Task") && !id.is_empty() {
+                        out.update(&self.session, self.subagents.launch(id, input));
+                    }
                     if name == tools::TODO_WRITE {
                         self.plan_tools.insert(id.to_string());
                         out.update(&self.session, tools::plan(input));
@@ -715,6 +723,11 @@ impl ClaudeTranslator {
                 continue;
             }
             let failed = block["is_error"].as_bool() == Some(true);
+            if frame["parent_tool_use_id"].is_null() {
+                if let Some(update) = self.subagents.result(id, failed, &frame["tool_use_result"]) {
+                    out.update(&self.session, update);
+                }
+            }
             if self.tasks.created(id, failed, &block["content"]) {
                 out.update(&self.session, self.tasks.plan());
             } else if !self.plan_tools.contains(id) {
@@ -828,6 +841,8 @@ impl ClaudeTranslator {
         let Some(id) = self.turn.take() else {
             return;
         };
+        self.subagents
+            .stop(false, |update| out.update(&self.session, update));
         if let Some(error) = self.turn_error.take() {
             if let Some(status) = error.status.or_else(|| frame["api_error_status"].as_i64()) {
                 out.fail_with(id, status, &error.message);
@@ -910,6 +925,13 @@ impl Translator for ClaudeTranslator {
                 let mode_changed = self.took_mode(text_at(&frame, "permissionMode"));
                 let mut emitted = false;
                 match text_at(&frame, "subtype") {
+                    "task_started" | "task_notification"
+                        if str_at(&frame, "session_id").is_none_or(|id| id == self.session) =>
+                    {
+                        if let Some(update) = self.subagents.task(&frame) {
+                            out.update(&self.session, update);
+                        }
+                    }
                     "init" => emitted = self.note_model(text_at(&frame, "model"), out),
                     "commands_changed" if frame["commands"].is_array() => {
                         self.publish_commands(&frame, out);

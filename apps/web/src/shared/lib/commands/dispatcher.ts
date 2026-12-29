@@ -46,8 +46,13 @@ function exactAction(chords: readonly Chord[], context: ReturnType<typeof readCo
 
 function candidates(chord: Chord, typing: boolean): Chord[][] {
   if (!pending.value.length) return [[chord]];
-  const continued = [...pending.value, chord];
-  return typing ? [continued] : [continued, [chord]];
+  const sequences = [[...pending.value, chord]];
+  const [prefix] = pending.value;
+  if (prefix?.code === 'Space' && prefix.ctrl && chord.ctrl && pending.value.length === 1) {
+    sequences.push([prefix, { ...chord, ctrl: false }]);
+  }
+  if (!typing) sequences.push([chord]);
+  return sequences;
 }
 
 function onKeyDown(event: KeyboardEvent): void {

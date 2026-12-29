@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { computed, type Component } from 'vue';
-import DialogActions from '../../../shared/ui/DialogActions.vue';
-import { GitBranch, MessageSquare, Mic, Search, Smartphone, Users } from '../../../shared/ui/icons';
+import { computed } from 'vue';
 import { VDialog } from '../../../shared/ui/kit';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -10,7 +8,6 @@ import { closeGettingStarted, gettingStartedOpen, restoreGettingStartedFocus } f
 type ShortcutBadge = { label: string; key: string };
 type GuideSection = {
   id: string;
-  icon: Component;
   title: string;
   body: string;
   shortcuts: readonly ShortcutBadge[];
@@ -27,7 +24,6 @@ function badges(entries: readonly { label: string; action: string }[]): Shortcut
 const sections = computed<readonly GuideSection[]>(() => [
   {
     id: 'worktrees',
-    icon: GitBranch,
     title: t('workbench.gettingStarted.worktrees.title'),
     body: t('workbench.gettingStarted.worktrees.body'),
     shortcuts: badges([
@@ -37,7 +33,6 @@ const sections = computed<readonly GuideSection[]>(() => [
   },
   {
     id: 'views',
-    icon: MessageSquare,
     title: t('workbench.gettingStarted.views.title'),
     body: t('workbench.gettingStarted.views.body'),
     shortcuts: badges([
@@ -49,18 +44,17 @@ const sections = computed<readonly GuideSection[]>(() => [
   },
   {
     id: 'search',
-    icon: Search,
     title: t('workbench.gettingStarted.search.title'),
     body: t('workbench.gettingStarted.search.body'),
     shortcuts: badges([
       { label: t('workbench.gettingStarted.keys.quickOpen'), action: 'agents.quickOpen' },
       { label: t('search.title'), action: 'search.open' },
+      { label: t('commands.action.paletteOpen'), action: 'palette.open' },
       { label: t('workbench.gettingStarted.keys.treeFilter'), action: 'sidebar.search' },
     ]),
   },
   {
     id: 'voice',
-    icon: Mic,
     title: t('workbench.gettingStarted.voice.title'),
     body: t('workbench.gettingStarted.voice.body'),
     shortcuts: badges([
@@ -71,19 +65,15 @@ const sections = computed<readonly GuideSection[]>(() => [
   },
   {
     id: 'phone',
-    icon: Smartphone,
     title: t('workbench.gettingStarted.phone.title'),
     body: t('workbench.gettingStarted.phone.body'),
     shortcuts: [],
   },
   {
     id: 'teamHub',
-    icon: Users,
     title: t('workbench.gettingStarted.teamHub.title'),
     body: t('workbench.gettingStarted.teamHub.body'),
-    shortcuts: badges([
-      { label: t('commands.action.paletteOpen'), action: 'palette.open' },
-    ]),
+    shortcuts: [],
   },
 ]);
 
@@ -104,74 +94,39 @@ function onVisible(visible: boolean) {
     @after-hide="restoreGettingStartedFocus"
   >
     <div class="guide">
-      <p class="lead">{{ t('workbench.gettingStarted.lead') }}</p>
-      <div class="grid">
-        <section
-          v-for="section in sections"
-          :key="section.id"
-          class="card"
-          :data-testid="`getting-started-${section.id}`"
-        >
-          <header class="head">
-            <component :is="section.icon" :size="15" class="icon" aria-hidden="true" />
-            <h3 class="heading">{{ section.title }}</h3>
-          </header>
-          <p class="text">{{ section.body }}</p>
-          <div v-if="section.shortcuts.length" class="keys">
-            <span v-for="shortcut in section.shortcuts" :key="`${shortcut.label}:${shortcut.key}`" class="pair">
-              <span class="pair-label">{{ shortcut.label }}</span>
-              <kbd class="key vr-key-hint">{{ shortcut.key }}</kbd>
-            </span>
-          </div>
-        </section>
-      </div>
+      <section
+        v-for="section in sections"
+        :key="section.id"
+        class="section"
+        :data-testid="`getting-started-${section.id}`"
+      >
+        <h3 class="heading">{{ section.title }}</h3>
+        <p class="text">{{ section.body }}</p>
+        <div v-if="section.shortcuts.length" class="keys vr-key-hint">
+          <span v-for="shortcut in section.shortcuts" :key="`${shortcut.label}:${shortcut.key}`" class="pair">
+            <span class="pair-label">{{ shortcut.label }}</span>
+            <kbd class="key">{{ shortcut.key }}</kbd>
+          </span>
+        </div>
+      </section>
     </div>
-    <DialogActions cancel-testid="getting-started-close" @cancel="closeGettingStarted" />
   </VDialog>
 </template>
 
 <style scoped>
 .guide {
-  display: flex;
-  flex-direction: column;
-  gap: var(--vr-space-3);
   max-height: 68vh;
-  margin-bottom: var(--vr-space-4);
   overflow-y: auto;
-}
-
-.lead {
-  margin: 0;
-  color: var(--vr-color-text-muted);
-  font-size: var(--vr-font-size-xs);
-  line-height: 1.45;
-}
-
-.grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: var(--vr-space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: var(--vr-space-5) var(--vr-space-4);
 }
 
-.card {
+.section {
   display: flex;
   flex-direction: column;
   gap: var(--vr-space-2);
-  padding: var(--vr-space-3);
-  background: var(--vr-color-surface-muted);
-  border: 1px solid var(--vr-color-border);
-  border-radius: var(--vr-radius-lg);
-}
-
-.head {
-  display: flex;
-  align-items: center;
-  gap: var(--vr-space-2);
-}
-
-.icon {
-  flex: none;
-  color: var(--vr-color-accent);
+  min-width: 0;
 }
 
 .heading {
@@ -193,7 +148,6 @@ function onVisible(visible: boolean) {
   display: flex;
   flex-wrap: wrap;
   gap: var(--vr-space-1) var(--vr-space-2);
-  margin-top: auto;
   padding-top: var(--vr-space-1);
 }
 
@@ -202,7 +156,9 @@ function onVisible(visible: boolean) {
   align-items: center;
   gap: var(--vr-space-1);
   font-size: var(--vr-font-size-2xs);
-  color: var(--vr-color-text-subtle);
+  color: var(--vr-color-text-muted);
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 .key {

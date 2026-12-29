@@ -159,6 +159,7 @@ export const hub: Translation<typeof en> = {
     session: '{label}: последний раз {used}, истекает {expires}',
     noSessions: 'Активных сеансов нет.',
     endSession: 'Завершить',
+    endSessionQuestion: 'Завершить сеанс «{label}» участника {name}? Потребуется повторный вход.',
     endSessionHint: 'Завершает этот сеанс. На этом устройстве участнику нужно войти снова.',
     status: {
       pending: 'Ждёт',

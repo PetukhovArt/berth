@@ -671,6 +671,32 @@ impl Daemon {
             return;
         }
         let tool_id = match &update {
+            map::Update::Tool(patch)
+                if patch.id.contains(":subagent:")
+                    && matches!(patch.kind.as_deref(), Some("subagent" | "subagent_group")) =>
+            {
+                let changed = {
+                    let mut state = live.state.lock().unwrap();
+                    if patch.status.as_deref() == Some("in_progress") {
+                        let child = berth_core::acp::AcpSubagent {
+                            name: patch.title.clone().unwrap_or_default(),
+                            role: patch.detail.clone(),
+                            group: patch.kind.as_deref() == Some("subagent_group"),
+                        };
+                        if state.subagents.get(&patch.id) == Some(&child) {
+                            return;
+                        }
+                        state.subagents.insert(patch.id.clone(), child);
+                        true
+                    } else {
+                        state.subagents.remove(&patch.id).is_some()
+                    }
+                };
+                if changed {
+                    self.acp_push_state(agent_id, live);
+                }
+                return;
+            }
             map::Update::Tool(patch) => Some(patch.id.clone()),
             _ => None,
         };
@@ -833,6 +859,10 @@ impl Daemon {
         self.acp_flush_tail(agent_id, live);
         self.acp.persist.flush(&self.store, agent_id);
         let removed = self.acp.remove_if_same(agent_id, live);
+        if removed && !live.state.lock().unwrap().subagents.is_empty() {
+            live.state.lock().unwrap().subagents.clear();
+            self.acp_push_state(agent_id, live);
+        }
         if codex_profile::switching(agent_id)
             || (!removed && (self.acp.is_live(agent_id) || !self.is_acp_agent(agent_id)))
         {

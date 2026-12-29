@@ -176,6 +176,31 @@ pub fn default_chat(config: &ProvidersConfig, kind: AgentKind) -> Option<AcpProv
         .filter(|provider| provider.enabled)
 }
 
+pub fn chat_profiles(config: &ProvidersConfig) -> impl Iterator<Item = AcpProvider> + '_ {
+    let defaults = AgentKind::NATIVE
+        .into_iter()
+        .filter_map(|kind| default_chat(config, kind));
+    let cli = berth_core::cli_profiles::FAMILIES
+        .into_iter()
+        .filter_map(|kind| {
+            config
+                .native
+                .get(berth_core::cli_profiles::config_key(kind))?
+                .as_object()
+        })
+        .flat_map(|profiles| profiles.keys());
+    let named = config
+        .claude_profiles
+        .keys()
+        .chain(config.codex_profiles.keys())
+        .chain(cli)
+        .filter(|id| {
+            AgentKind::is_named_profile(id) && !config.archived_subscription_profiles.contains(*id)
+        })
+        .filter_map(|id| resolve_enabled(config, id).ok());
+    defaults.chain(named)
+}
+
 pub fn resolve_enabled(config: &ProvidersConfig, id: &str) -> Result<AcpProvider> {
     let Some(provider) = resolve(config, id) else {
         bail!(host_text!(

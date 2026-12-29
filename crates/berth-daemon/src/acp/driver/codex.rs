@@ -1,5 +1,6 @@
 mod items;
 mod models;
+mod subagents;
 
 use super::blocks::{pieces, Piece};
 use super::options::{self, Model};
@@ -131,9 +132,15 @@ struct CodexTranslator {
     pending: HashMap<u64, Pending>,
     asked: HashMap<u64, Asked>,
     calls: HashMap<String, Value>,
+    subagents: subagents::Subagents,
     streamed: HashSet<String>,
     output: HashMap<String, String>,
     next_id: u64,
+}
+
+fn answer_chunk(id: &str, text: &str) -> Value {
+    json!({"sessionUpdate": "agent_message_chunk", "messageId": id,
+           "content": {"type": "text", "text": text}})
 }
 
 fn usage_update(usage: &Value) -> Option<Value> {
@@ -176,6 +183,7 @@ impl CodexTranslator {
             pending: HashMap::new(),
             asked: HashMap::new(),
             calls: HashMap::new(),
+            subagents: subagents::Subagents::default(),
             streamed: HashSet::new(),
             output: HashMap::new(),
             next_id: 0,
@@ -255,7 +263,11 @@ impl CodexTranslator {
         out.send_native(&json!({"id": id, "result": result}))
     }
 
-    fn forget_native(&mut self) {
+    fn forget_native(&mut self, out: &mut Outputs) {
+        if let Some(parent) = self.thread.as_deref() {
+            self.subagents.stop_all(|update| out.update(parent, update));
+        }
+        self.subagents = subagents::Subagents::default();
         self.loaded = false;
         self.pending.clear();
         self.asked.clear();
@@ -281,7 +293,7 @@ impl CodexTranslator {
             profile: self.profile_home.clone().map(ProfileLaunch::Codex),
             shell_env_args: Some(crate::codex_server::shell_env_args),
         })?;
-        self.forget_native();
+        self.forget_native(out);
         let params = json!({
             "clientInfo": {"name": "berth", "title": "Berth", "version": env!("CARGO_PKG_VERSION")},
             "capabilities": {"experimentalApi": true, "optOutNotificationMethods": SILENT_NOTIFICATIONS},
@@ -822,6 +834,10 @@ impl CodexTranslator {
     }
 
     fn notification(&mut self, method: &str, params: &Value, out: &mut Outputs) {
+        if let Some(parent) = self.thread.as_deref() {
+            self.subagents
+                .observe(parent, method, params, |update| out.update(parent, update));
+        }
         let thread = str_at(params, "threadId");
         if thread.is_some() && thread != self.thread.as_deref() {
             return;
@@ -831,7 +847,7 @@ impl CodexTranslator {
         match method {
             "item/agentMessage/delta" => {
                 self.streamed.insert(item_id.to_string());
-                out.chunk(&session, "agent_message_chunk", text_at(params, "delta"));
+                out.update(&session, answer_chunk(item_id, text_at(params, "delta")));
             }
             "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
                 self.streamed.insert(item_id.to_string());
@@ -924,7 +940,7 @@ impl CodexTranslator {
         let silent = self.streamed.contains(id);
         match text_at(item, "type") {
             "agentMessage" if !silent => {
-                out.chunk(session, "agent_message_chunk", text_at(item, "text"))
+                out.update(session, answer_chunk(id, text_at(item, "text")))
             }
             "reasoning" if !silent => {
                 let summary = item.get("summary").and_then(Value::as_array);
@@ -1042,7 +1058,7 @@ impl Translator for CodexTranslator {
         if let Some(compact) = self.compacting.take() {
             out.fail(compact, reason.trim());
         }
-        self.forget_native();
+        self.forget_native(out);
         Ok(())
     }
 }

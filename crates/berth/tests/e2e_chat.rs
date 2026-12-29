@@ -1,4 +1,5 @@
 use berth_core::env;
+use berth_core::platform::NoWindow;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -10,6 +11,7 @@ const WAIT: Duration = Duration::from_secs(15);
 fn cli(root: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_berth"));
     command
+        .no_window()
         .env(env::DATA_DIR, root.join("data"))
         .env(env::RUNTIME_DIR, root.join("runtime"))
         .env("HOME", root.join("home"))
@@ -69,6 +71,7 @@ fn setup(root: &Path) -> Daemon {
         ],
     ] {
         let output = Command::new("git")
+            .no_window()
             .current_dir(&repo)
             .args(args)
             .output()
@@ -140,6 +143,36 @@ fn chat_start_submits_the_initial_prompt() {
             "/jig start the task",
         );
     }
+    assert!(cli(root).arg("kill").output().unwrap().status.success());
+}
+
+#[test]
+fn coordinate_two_chats_by_id_and_end_only_the_selected_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let _daemon = setup(root);
+    let first = run(root, &["start", "repo", "first", "--profile", "codex"]);
+    let second = run(
+        root,
+        &["start", "repo", "second", "--profile", "antigravity"],
+    );
+    let a = first["session"]["id"].as_str().unwrap();
+    let b = second["session"]["id"].as_str().unwrap();
+    let result = run(root, &["wait", a, b, "--all", "--timeout", "15s"]);
+    assert_eq!(result["sessions"].as_array().unwrap().len(), 2);
+    for (id, reply) in [(a, "reply to first"), (b, "reply to second")] {
+        let last = run(root, &["transcript", id, "--last"]);
+        assert_eq!(last["messages"][0]["text"], reply);
+    }
+    let preview = run(root, &["end-session", a, "--now", "--dry-run"]);
+    assert_eq!(preview["dry_run"], true);
+    assert_eq!(run(root, &["inspect", a])["session"]["alive"], true);
+    assert_eq!(run(root, &["end-session", a, "--now"])["accepted"], true);
+    assert_eq!(run(root, &["inspect", a])["session"]["ended"], true);
+    let active = run(root, &["sessions", "--status", "idle", "--project", "repo"]);
+    let rows = active["sessions"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{active}");
+    assert_eq!(rows[0]["id"], b);
     assert!(cli(root).arg("kill").output().unwrap().status.success());
 }
 
