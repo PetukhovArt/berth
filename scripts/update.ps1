@@ -1,4 +1,4 @@
-# Local cutover for Windows: build the release binary, install it to
+﻿# Local cutover for Windows: build the release binary, install it to
 # ~\.cargo\bin, and restart the daemon so the new build is what runs.
 # The Makefile's `install`/`cycle` targets are unix-only (shasum, /tmp,
 # no .exe suffix) — this script is their Windows counterpart.
@@ -33,7 +33,7 @@ Copy-Item $built $installed
 
 # Stop every session and the daemon (it's still the old binary). Exits 0
 # with "no berth daemon running" on a cold machine, so this always passes.
-& $installed kill
+& $installed daemon stop
 
 Write-Host ''
 Write-Host 'Updated. Start `berth` to run the new build.'

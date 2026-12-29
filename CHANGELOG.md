@@ -7,6 +7,8 @@
 - Added a blank Factory canvas with a library of steps to drag into a new workflow.
 - Added drag handles to reconnect or detach Factory transitions, including approval and rejection paths.
 - Added a creation source to new sessions and to the JSON output of `berth sessions`.
+- Changed `berth --help` to grouped topics (`berth help session|channels|automation|team|system` and `--all`), generated `docs/cli.md` directly from CLI definitions, and replaced long Claude-only agent guidance with a 2-line runtime CLI pointer across agents.
+- Changed CLI lifecycle and grouping to `berth end [session]`, `berth daemon stop`, `berth factory`, and global `--json`, keeping hidden compatibility aliases for `berth kill`, `berth end-session`, `berth factory-review-route`, `berth rules retry|decide|tell|propose`, and `berth channel post`.
 - Changed desktop chats to leave the changed file list in Changes when that panel is available.
 - Changed Memory to omit provider quota windows.
 - Changed Quick Open and Search to use compact rows and keep the selected category when opening the full results.

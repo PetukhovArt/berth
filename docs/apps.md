@@ -5,7 +5,7 @@ inline, and it reaches Berth only through the App Bridge: a closed list of tools
 permission the App names in its manifest. An App has no network, no other files and no secret storage.
 
 Start one with `berth apps new <dir>`, check it with `berth apps check <dir>` and publish it with
-`berth apps publish <dir>` ([command reference](cli.md#apps)).
+`berth apps publish <dir>` ([command reference](cli.md#team)).
 
 ## Opening an App
 

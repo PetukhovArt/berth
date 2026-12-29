@@ -13,17 +13,6 @@ use crate::agent;
 use crate::git;
 use crate::registry::Daemon;
 
-/// What berth appends to Claude's system prompt so "go to that project" is
-/// one `berth enter` call. Claude only, like the worktree guidance.
-pub const CLAUDE_ENTER_GUIDANCE: &str = "[berth] When the user asks you to move this session to \
-another project or repository (\"go there\", \"switch to that project\", \"continue in <dir>\"), \
-run this shell command exactly once:\n\n  berth enter <dir>\n\nwhere <dir> is that repository's \
-directory. berth adds the project when it is not in berth yet, associates this session with it, \
-and relocates the session there once your current turn ends, with the conversation resumed. So \
-when the command succeeds, end your turn at once: tell the user in one line that the session is \
-moving, and make no further tool calls or edits. If the command fails, report the error and stay \
-where you are.";
-
 impl Daemon {
     pub async fn enter_project(
         self: &Arc<Self>,

@@ -21,7 +21,7 @@ checkout, `cargo install --path crates/berth` does the same.
 `berth upgrade` downloads the zip of the version the latest release names and swaps the running
 `berth.exe` for it. The old file stays as `berth.old.exe` until nothing runs it, because Windows can
 rename a running exe but not overwrite it. A daemon with no live sessions is stopped so the next launch
-starts the new binary; with live sessions it keeps running until you run `berth kill`.
+starts the new binary; with live sessions it keeps running until you run `berth daemon stop`.
 
 To build the desktop app from your own `main`, see [Desktop working copy](#desktop-working-copy).
 
@@ -41,7 +41,7 @@ You also need:
   Clients can still reach a running daemon in `%LOCALAPPDATA%\Temp\berth` during an upgrade.
   After it stops, the next daemon uses the new directory.
 - Daemon lifetime: the daemon runs windowless in the background and survives its clients closing. A
-  second daemon won't start over a live one, and `berth kill` stops it cleanly.
+  second daemon won't start over a live one, and `berth daemon stop` stops it cleanly.
 - Process trees: closing a session kills the agent's whole process tree, so nothing is left running in
   the background, and memory metrics are read through the Win32 APIs rather than parsed from `ps`.
 - No flashing windows: background `git` / `gh` invocations are spawned with `CREATE_NO_WINDOW`.
@@ -88,7 +88,7 @@ $env:BERTH_AGENT_CMD   = 'cmd.exe'   # optional: stub agents, spawn no real clau
 ```
 
 Give each checkout its own pair of paths: two checkouts sharing a runtime dir means the second app
-silently drives the first one's daemon. `berth kill` with the same variables set stops that dev daemon;
+silently drives the first one's daemon. `berth daemon stop` with the same variables set stops that dev daemon;
 deleting the two directories resets the instance.
 
 `BERTH_AGENT_CMD` is one program name, taken verbatim with no arguments, so the unix `make dev

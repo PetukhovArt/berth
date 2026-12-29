@@ -34,7 +34,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # Load-bearing: the daemon detaches, so a dev daemon from the previous run
 # outlived its app and is still executing the OLD code. Connecting to it is
 # precisely how "I rebuilt and my change isn't there" happens.
-& $bin kill | Out-Null
+& $bin daemon stop | Out-Null
 if ($Reset) { Remove-Item -Recurse -Force $env:BERTH_DATA_DIR -ErrorAction SilentlyContinue }
 
 Write-Host "dev instance [$(Split-Path -Leaf $PWD)] -> runtime $env:BERTH_RUNTIME_DIR, data $env:BERTH_DATA_DIR"
@@ -48,4 +48,4 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$CdpPort"
 Start-Process -FilePath $bin -ArgumentList 'daemon' -WindowStyle Hidden
 $env:BERTH_CDP_PORT = "$CdpPort"
 pnpm --filter @berth/desktop dev
-& $bin kill | Out-Null
+& $bin daemon stop | Out-Null

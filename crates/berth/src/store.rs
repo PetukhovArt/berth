@@ -27,7 +27,7 @@ pub(crate) fn hub_name(hub: &str) -> &str {
     }
 }
 
-pub fn run_sync() -> Result<()> {
+pub fn run_sync(json: bool) -> Result<()> {
     let synced = hub_reply(ClientRequest::SyncHubStore {
         req_id: ONE_SHOT_REQ_ID,
     })?;
@@ -37,11 +37,34 @@ pub fn run_sync() -> Result<()> {
         match (hub["head"].as_str(), hub["error"].as_str()) {
             (_, Some(error)) => {
                 failed += 1;
-                eprintln!("{name}: {error}");
+                if !json {
+                    eprintln!("{name}: {error}");
+                }
             }
-            (Some(head), None) => println!("{name}: at {}", &head[..head.len().min(12)]),
-            (None, None) => println!("{name}: the Hub Store is empty"),
+            (Some(head), None) => {
+                if !json {
+                    println!("{name}: at {}", &head[..head.len().min(12)]);
+                }
+            }
+            (None, None) => {
+                if !json {
+                    println!("{name}: the Hub Store is empty");
+                }
+            }
         }
+    }
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "ok": failed == 0,
+                "hubs": synced,
+            }))?
+        );
+        if failed > 0 {
+            std::process::exit(1);
+        }
+        return Ok(());
     }
     if failed > 0 {
         bail!(
@@ -86,7 +109,7 @@ fn pick(stores: &[Value], hub: Option<CloneHub>) -> Result<&Value> {
     }
 }
 
-pub fn run_clone(dir: Option<PathBuf>, hub: Option<CloneHub>) -> Result<()> {
+pub fn run_clone(dir: Option<PathBuf>, hub: Option<CloneHub>, json: bool) -> Result<()> {
     let git_runs = Command::new("git")
         .arg("--version")
         .stdin(Stdio::null())
@@ -113,6 +136,9 @@ pub fn run_clone(dir: Option<PathBuf>, hub: Option<CloneHub>) -> Result<()> {
     let personal = hub_key == EMBEDDED;
     let mut git = Command::new("git");
     git.env("GIT_TERMINAL_PROMPT", "0").arg("clone");
+    if json {
+        git.stdout(Stdio::null());
+    }
     if !personal {
         git.args(["-c", "credential.helper="])
             .arg("-c")
@@ -127,7 +153,16 @@ pub fn run_clone(dir: Option<PathBuf>, hub: Option<CloneHub>) -> Result<()> {
     if !status.success() {
         bail!("git could not clone the Hub Store of {}", hub_name(hub_key));
     }
-    if personal {
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": true,
+                "hub": hub_key,
+                "dir": dir.display().to_string(),
+            })
+        );
+    } else if personal {
         println!(
             "cloned the Hub Store of this machine into {} to read: a push there is refused, so change it with `berth definitions apply`",
             dir.display()

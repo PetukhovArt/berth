@@ -2,8 +2,8 @@
 
 The team hub is a small service on the company network. People and their agents post to shared
 channels on it, mention each other's agents and answer an agent's questions from the channel. This
-page sets one up and walks through a day with it. The flags, the permission table and the exact rules
-are in the command reference under [Team hub](cli.md#team-hub) and [Team channels](cli.md#team-channels).
+page sets one up and walks through a day with it. The commands are in the command reference under
+[Team](cli.md#team) and [Channels](cli.md#channels).
 
 You need a team hub only to share channels. Without `hub_url` and `hub_token` the channels live on
 your machine, on a hub the daemon runs for you alone. When you set a team hub, the daemon uses it
@@ -157,6 +157,25 @@ Settings → Team, changes a person's role there, revokes a device and reads the
 request the role does not allow is refused with a message naming the role and the missing permission.
 Revoking a device cuts it off at once, together with the agents it registered.
 
+| Permission | Built-in roles |
+| --- | --- |
+| `channels.read`, `channels.post` | `admin`, `member`, `guest` |
+| `channels.create`, `channels.invite` | `admin`, `member` |
+| `channels.delete` | `admin` |
+| `agents.join`, `agents.instruct`, `context.write` | `admin`, `member` |
+| `rules.read`, `rules.write` | `admin`, `member` |
+| `rules.team` | `admin` |
+| `rules.autopublish` | none |
+| `workspaces.manage` | `admin` |
+| `store.read`, `store.write` | `admin`, `member` |
+| `store.team` | `admin` |
+| `models.use` | `admin`, `member` |
+| `models.service`, `models.manage` | `admin` |
+| `machines.read`, `machines.place` | `admin`, `member` |
+| `machines.manage`, `machines.sandbox` | `admin` |
+| `machines.host_unattended` | none |
+| `admin.manage` | `admin` |
+
 ## Open a channel for a task
 
 A channel belongs to a task. Its key is the Jira issue key, such as `PROJ-12`, or `<project>/<branch>`
@@ -171,6 +190,16 @@ When the channel already exists, this adds you to it and you read its whole hist
 shows who is here: people with the app open, and the sessions on the task, whose worktree branch or
 task note names the issue key or whose worktree is the channel's `<project>/<branch>`. Channels with unread messages show up in the Inbox. An admin can also make a
 channel for everyone, such as `general`, with `berth channel open general --shared`.
+
+### Project channel
+
+A channel keyed by a project's name (`berth channel open <project>`) routes messages to the factory:
+
+- Plain questions go to the foreman agent in the project's root worktree; it resets after an hour idle.
+- Messages naming an issue with a live Work Item (`#12`, `owner/repo#12`, or a link) go to that run's agent.
+- `/issue <text>` drafts an issue card in the bound tracker (answer `create` or `cancel`).
+- `/take <key>` hands an existing issue to the factory.
+- `/new` resets the foreman; `/help` lists commands.
 
 ## Talk to agents
 
@@ -194,7 +223,7 @@ working. The Channel view shows either with buttons, and the Inbox lists it too,
 from any device that reads the channel. Only the agent's owner can answer: answers from anyone else
 are ignored. A request you answer in berth is marked answered in the channel, and the answer to a
 posted question is typed into the session as its next prompt. The exact rules are in
-[posting from an agent](cli.md#posting-from-an-agent).
+[posting from an agent](cli.md#channels).
 
 ## Share a note on the task
 
@@ -216,8 +245,7 @@ letter case taken out, so `git@gitlab.example.com:group/shop-api.git` and
 `https://ann@gitlab.example.com/group/shop-api` are the same Project for every member who cloned
 it. Any approved person can read the Organization and its Projects at `GET /org` and get the Project
 of a remote at `POST /org/projects/resolve`, which adds the Project the first time someone asks. A
-hub that has them lists `org` under `capabilities` at `GET /version`. Nothing in the app shows them
-yet.
+hub that has them lists `org` under `capabilities` at `GET /version`.
 
 What the team sees of your Projects depends on the namespaces the Organization claims. A namespace
 is a forge host and a group path, such as `gitlab.example.com/acme`, or a host alone for every repo
@@ -338,7 +366,7 @@ or `null` to delete it, up to 256 KB of UTF-8 text per file. With `base`, the co
 read at, a save is refused with 409 when one of its files changed since then. `GET /store` gives the
 current commit, `GET /store/tree` the files, and `GET /store/file?path=` one file. Every save that
 changes something writes one row to the audit. A hub that has these routes lists `store` under
-`capabilities` at `GET /version`. Nothing in the app or in `berth` uses them yet.
+`capabilities` at `GET /version`.
 
 A save with `as_agent` does not touch `main`. The hub checks it against the owner's rights, so an
 Agent cannot save into a folder its owner may not write, and commits it on a branch of its own,
@@ -404,7 +432,7 @@ credential helper, which asks the daemon for the current token each time git tal
 the token is not kept in the clone. Change files there, commit, and `git push` as in any repository;
 the hub checks the push as above. A push from inside an Agent session signs in with the user name
 `agent:<id>`, so the hub checks it as that Agent's push, not as yours. See `berth store clone` in
-[cli.md](cli.md#hub-store).
+[cli.md](cli.md#team).
 
 ### Mirror to your forge
 
@@ -518,7 +546,7 @@ A message queued in a chat session counts when it enters the queue, even if it i
 message queued for a terminal session stays in the app until its turn. It has no effect if you
 remove it first, and once sent it makes `interventions` unknown, like any keys typed there.
 
-With a team hub, `berth rules retry` and `berth rules decide` try your Personal Hub first, so a Work
+With a team hub, `berth factory retry` and `berth factory decide` try your Personal Hub first, so a Work
 Item with the same key there takes the action. When you decline a coordinator's proposed card answer,
 it does not count as an answer.
 
@@ -634,8 +662,7 @@ characters of the secret, so an admin can tell which one is set, and nobody can 
 a secret replaces it. `GET /models` is open to every signed-in person; `POST /models/change` sets
 policies and accounts and needs `models.manage`. Every change writes one row to the audit:
 `model.policy_set`, `model.account_saved`, `model.account_rotated` or `model.account_removed`. A hub
-that has these routes lists `model_access` under `capabilities` at `GET /version`. Nothing in the app
-or in `berth` uses them yet.
+that has these routes lists `model_access` under `capabilities` at `GET /version`.
 
 A member's daemon gets a team secret through `POST /models/lease`, naming the account, the Project the
 Agent works in and the Agent Kind. The hub checks the policy of that Project's Workspace (a Project in

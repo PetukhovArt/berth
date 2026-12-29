@@ -49,6 +49,7 @@ export function drift({ commandPaths, codeKeys, cliDoc, configDoc }) {
   const hasChildren = (word) => [...paths].some((path) => path.startsWith(`${word} `));
   const extraCommands = new Set();
   for (const words of [...mentionsInCli, ...mentionedCommands(configDoc)]) {
+    if (words[0] === 'help') continue;
     if (!paths.has(words[0])) extraCommands.add(words[0]);
     else if (words[1] && hasChildren(words[0]) && !paths.has(`${words[0]} ${words[1]}`)) extraCommands.add(`${words[0]} ${words[1]}`);
   }
@@ -62,6 +63,16 @@ export function drift({ commandPaths, codeKeys, cliDoc, configDoc }) {
     extraKeys: [...documented].filter((key) => !keys.has(key)),
   };
 }
+
+const rootCommands = (binary) => {
+  const text = execFileSync(binary, ['help', '--all'], { encoding: 'utf8' });
+  const names = new Set();
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^berth ([a-z][a-z0-9-]*)(?:\s|$)/.exec(line);
+    if (match && match[1] !== 'help') names.add(match[1]);
+  }
+  return [...names];
+};
 
 const helpCommands = (binary, args) => {
   const text = execFileSync(binary, ['help', ...args], { encoding: 'utf8' });
@@ -78,7 +89,7 @@ const helpCommands = (binary, args) => {
 };
 
 export const binaryCommandPaths = (binary) =>
-  helpCommands(binary, []).flatMap((name) => [name, ...helpCommands(binary, [name]).map((child) => `${name} ${child}`)]);
+  rootCommands(binary).flatMap((name) => [name, ...helpCommands(binary, [name]).map((child) => `${name} ${child}`)]);
 
 const between = (text, start, end) => {
   const from = text.indexOf(start);

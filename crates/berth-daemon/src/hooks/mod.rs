@@ -26,12 +26,7 @@ use tokio::sync::mpsc;
 /// carries it uses: the UserPromptSubmit context injection (claude/codex)
 /// and grok's rules. Repeats on every prompt until a
 /// title sticks, so it has to read sanely on a session that already has one.
-pub const AUTO_TITLE_INSTRUCTION: &str = "[berth] Before addressing the \
-user's request, run this shell command exactly once:\n\n  berth rename \
-<title>\n\nReplace <title> with 3-4 Title Case words describing the user's \
-request, unquoted (example: berth rename Fix Login Redirect). If it reports \
-the session is already titled, accept that and move on. Then continue with \
-the request. Don't mention the rename to the user.";
+pub const AUTO_TITLE_INSTRUCTION: &str = "[berth] First, run once: berth rename <3-4 Title Case words> (unquoted; ignore if already titled, do not mention it).";
 
 /// The instruction as a UserPromptSubmit hook's stdout. Codex only reads
 /// injected context out of this JSON envelope (its hook output schema is
@@ -480,10 +475,8 @@ async fn receive_hook(
             .ok()
             .flatten()
             .and_then(|agent| crate::agent::terminal(agent.kind))
-            .is_some_and(|terminal| terminal.post_guidance_on_start);
-        let guidance = wants_guidance
-            .then(crate::channel_posts::post_guidance)
-            .flatten();
+            .is_some_and(|terminal| terminal.cli_guidance_on_start);
+        let guidance = wants_guidance.then(crate::guidance::cli_guidance);
         let body = crate::shared_notes::session_start_text(guidance, &note, &shared)
             .map(|text| match dialect {
                 HookDialect::InjectSteps => inject_steps_envelope(&text),

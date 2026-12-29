@@ -209,6 +209,7 @@ struct AcpLive {
     next_queue_id: AtomicU64,
     prompt_item: Mutex<Option<AcpItemAt>>,
     shared_hooks: Mutex<Option<shared_hooks::SharedHooks>>,
+    guidance_sent: AtomicBool,
 }
 
 impl AcpLive {
@@ -526,6 +527,7 @@ impl Daemon {
             next_queue_id: AtomicU64::new(1),
             prompt_item: Default::default(),
             shared_hooks: Default::default(),
+            guidance_sent: AtomicBool::new(driver.has_native_guidance()),
         });
         map.insert(agent_id.clone(), live.clone());
         drop(map);

@@ -152,7 +152,7 @@ install: build ## Install to $(PREFIX) — warns if the live daemon is now stale
 	@$(PREFIX)/berth _stale-daemon-note
 
 kill: ## Stop every session and the daemon — the cutover step after `make install`
-	$(PREFIX)/berth kill
+	$(PREFIX)/berth daemon stop
 
 # The whole cutover as one command, safe to re-run as often as you like:
 # install first, so a build that fails stops here with every session still

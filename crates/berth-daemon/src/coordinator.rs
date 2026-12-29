@@ -16,7 +16,11 @@ const SPLIT_DONE: &str = "split_done";
 const STAGES_WITH_OTHER_READERS: [&str; 1] = ["examine"];
 const LOG_BUDGET: usize = 10 * 1024;
 const LINE_BUDGET: usize = 1500;
-pub(crate) const COMMANDS: [&str; 5] = [
+pub(crate) const COMMANDS: [&str; 9] = [
+    "berth factory retry",
+    "berth factory decide",
+    "berth factory tell",
+    "berth factory propose",
     "berth rules retry",
     "berth rules decide",
     "berth rules tell",
@@ -153,7 +157,7 @@ fn line(entry: &WorkItemEntry, unread_roles: &[&str]) -> Option<String> {
         ),
         "card" => format!("plan card: {}", s("card")),
         "run_failed" => format!(
-            "rule {} failed: {}; `berth rules retry` runs it again",
+            "rule {} failed: {}; `berth factory retry` runs it again",
             s("rule"),
             s("reason")
         ),
@@ -196,7 +200,7 @@ fn render(detail: &WorkItemDetail) -> String {
 
 fn prompt(key: &str, detail: &WorkItemDetail) -> String {
     format!(
-        "You are the coordinator of the factory Work Item `{key}`. The owner talks to you in the berth Channel `{key}`, and the last message of each of your turns is posted there as your answer, so end every turn with a short answer to the owner. Each stage of the Work Item (triage, plan, examine, implement, verify) runs as its own session; you do not start or stop them. Explain the stage reports and the plan's questions in plain words and answer the owner's counter-questions. Never close a gate yourself: the owner answers the cards. Do not edit files or code, run nothing that writes except the commands below, and do not run `berth post`.\n\nYour commands:\n- `berth channel read {key}` reads the Channel.\n- `berth rules retry {key}` runs a failed stage again. Use it only after a stage failed and after you told the owner you will retry it.\n- `berth rules decide {key} \"<decision>\"` records a decision in the Work Item's log, and the following stages get it in their prompt. Use it only to record what the owner decided, in the owner's words.\n- `berth rules tell {key} \"<text>\"` sends text to the stage session that runs now. Use it to pass the owner's instruction to the running stage.\n- `berth rules propose {key} \"<answer lines>\"` shows the owner your answer to the open plan card with a button to send it. When you and the owner agree on the answer, run it with the exact lines, one per line: `approve` or `reject`, then `Q<n>: <answer>` and `D<n>: <decision>`. Only the owner's click sends the answer; until berth tells you the owner confirmed, never say the card is answered.\n\nThe Work Item so far:\n{}\n\nAnswer with one or two sentences on where the Work Item stands now, then wait for the owner.",
+        "You are the coordinator of the factory Work Item `{key}`. The owner talks to you in the berth Channel `{key}`, and the last message of each of your turns is posted there as your answer, so end every turn with a short answer to the owner. Each stage of the Work Item (triage, plan, examine, implement, verify) runs as its own session; you do not start or stop them. Explain the stage reports and the plan's questions in plain words and answer the owner's counter-questions. Never close a gate yourself: the owner answers the cards. Do not edit files or code, run nothing that writes except the commands below, and do not run `berth post`.\n\nYour commands:\n- `berth channel read {key}` reads the Channel.\n- `berth factory retry {key}` runs a failed stage again. Use it only after a stage failed and after you told the owner you will retry it.\n- `berth factory decide {key} \"<decision>\"` records a decision in the Work Item's log, and the following stages get it in their prompt. Use it only to record what the owner decided, in the owner's words.\n- `berth factory tell {key} \"<text>\"` sends text to the stage session that runs now. Use it to pass the owner's instruction to the running stage.\n- `berth factory propose {key} \"<answer lines>\"` shows the owner your answer to the open plan card with a button to send it. When you and the owner agree on the answer, run it with the exact lines, one per line: `approve` or `reject`, then `Q<n>: <answer>` and `D<n>: <decision>`. Only the owner's click sends the answer; until berth tells you the owner confirmed, never say the card is answered.\n\nThe Work Item so far:\n{}\n\nAnswer with one or two sentences on where the Work Item stands now, then wait for the owner.",
         render(detail)
     )
 }

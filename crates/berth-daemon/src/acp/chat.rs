@@ -171,6 +171,10 @@ impl Daemon {
         if user_prompt && mentions.is_empty() {
             prompt::include_descriptions(&mut blocks, &live.skills.lock().unwrap().descriptions);
         }
+        let attach_guidance = user_prompt && !live.guidance_sent.load(Ordering::SeqCst);
+        if attach_guidance {
+            blocks.push(json!({"type": "text", "text": crate::guidance::cli_guidance()}));
+        }
         let steer = mode == PromptMode::Interactive
             && live.turn_open.load(Ordering::SeqCst)
             && live.state.lock().unwrap().caps.steer;
@@ -178,7 +182,7 @@ impl Daemon {
         self.pending_ends.lock().unwrap().remove(agent_id);
         if steer {
             match self
-                .acp_steer(agent_id, &live, &sid, &input, &prepared)
+                .acp_steer(agent_id, &live, &sid, &input, &prepared, attach_guidance)
                 .await
             {
                 Ok(()) => return Ok(delivered),
@@ -225,6 +229,9 @@ impl Daemon {
             self.acp_push_state(agent_id, &live);
             return Ok(delivered);
         }
+        if attach_guidance {
+            live.guidance_sent.store(true, Ordering::SeqCst);
+        }
         self.acp_run_turn(agent_id, &live, sid, input, prepared, mode)
             .await;
         Ok(delivered)
@@ -237,8 +244,12 @@ impl Daemon {
         sid: &str,
         input: &PromptInput,
         prepared: &prompt::PreparedPrompt,
+        attach_guidance: bool,
     ) -> Result<(), RpcError> {
         live.conn.request(STEER, prepared.params(sid)).await?;
+        if attach_guidance {
+            live.guidance_sent.store(true, Ordering::SeqCst);
+        }
         self.acp_push(
             agent_id,
             live,
@@ -268,7 +279,7 @@ impl Daemon {
         live: &AcpLive,
         queued: &QueuedPrompt,
         steer: bool,
-    ) -> Result<prompt::PreparedPrompt> {
+    ) -> Result<(prompt::PreparedPrompt, bool)> {
         let mut blocks = self.acp_blocks(agent_id, live, &queued.prompt).await?;
         let mentions = if queued.internal_notice {
             Vec::new()
@@ -280,7 +291,14 @@ impl Daemon {
             }
             mentions
         };
-        prepare_prompt(live, &queued.prompt, blocks, mentions, steer).await
+        let attach_guidance = !queued.internal_notice && !live.guidance_sent.load(Ordering::SeqCst);
+        if attach_guidance {
+            blocks.push(json!({"type": "text", "text": crate::guidance::cli_guidance()}));
+        }
+        Ok((
+            prepare_prompt(live, &queued.prompt, blocks, mentions, steer).await?,
+            attach_guidance,
+        ))
     }
 
     fn acp_run_turn(
@@ -450,12 +468,15 @@ impl Daemon {
             };
             self.acp_push_state(agent_id, live);
             match self.prepare_queued(agent_id, live, &next, false).await {
-                Ok(prepared) => {
+                Ok((prepared, attach_guidance)) => {
                     let mode = if next.internal_notice {
                         PromptMode::Notice
                     } else {
                         PromptMode::User
                     };
+                    if attach_guidance {
+                        live.guidance_sent.store(true, Ordering::SeqCst);
+                    }
                     self.acp_run_turn(agent_id, live, sid, next.prompt, prepared, mode)
                         .await;
                     return;
@@ -555,9 +576,17 @@ impl Daemon {
         };
         self.acp_push_state(agent_id, &live);
         let steered = async {
-            let prepared = self.prepare_queued(agent_id, &live, &queued, true).await?;
-            self.acp_steer(agent_id, &live, &sid, &queued.prompt, &prepared)
-                .await?;
+            let (prepared, attach_guidance) =
+                self.prepare_queued(agent_id, &live, &queued, true).await?;
+            self.acp_steer(
+                agent_id,
+                &live,
+                &sid,
+                &queued.prompt,
+                &prepared,
+                attach_guidance,
+            )
+            .await?;
             Ok(())
         }
         .await;

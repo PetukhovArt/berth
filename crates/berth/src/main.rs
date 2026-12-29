@@ -5,6 +5,7 @@ mod channel;
 mod client;
 mod definitions;
 mod factory_review;
+mod help;
 mod hub_sign_in;
 mod machines;
 mod machines_add;
@@ -33,32 +34,25 @@ use std::path::Path;
 #[command(
     name = "berth",
     version,
-    about = "Berth is a self-hosted platform for teams and solo developers to coordinate AI coding agents from multiple providers across repositories and machines."
+    about = "coordinate coding agents across repos and machines",
+    disable_help_subcommand = true
 )]
 struct Cli {
+    #[arg(long, global = true, help = "output JSON")]
+    json: bool,
     #[command(subcommand)]
     command: Option<Command>,
-    /// Directory to add as a project — shorthand for `berth add <dir>`.
-    /// (A directory whose name collides with a subcommand needs the long
-    /// form or a `./` prefix.)
+    #[arg(help = "git repo directory (shorthand for berth add <dir>)")]
     dir: Option<String>,
 }
 
 #[derive(clap::Args)]
 struct TargetArgs {
-    #[arg(
-        long,
-        value_name = "ID",
-        help = "Type into this session (default: the session this runs in)"
-    )]
+    #[arg(long, value_name = "ID", help = "target session (default: current)")]
     agent: Option<String>,
-    #[arg(
-        long,
-        value_name = "ID",
-        help = "Start a new session in this worktree instead"
-    )]
+    #[arg(long, value_name = "ID", help = "start a new session in this worktree")]
     worktree: Option<String>,
-    #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "Harness of the new session")]
+    #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "claude|codex|grok|antigravity")]
     kind: Option<berth_core::AgentKind>,
 }
 
@@ -74,201 +68,165 @@ impl From<TargetArgs> for triggers::TriggerTargetArgs {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Add a directory as a project, named after the repo's root directory
-    /// (`berth add .` for the current one; bare `berth <dir>` works too).
+    #[command(about = "show grouped command help or help for one command")]
+    Help {
+        #[arg(long, help = "list all commands across every topic")]
+        all: bool,
+        topic: Vec<String>,
+    },
+    #[command(about = "add a git repo as a project (or berth <dir>)")]
     Add {
-        /// Path to a git repository (default: the current directory).
-        #[arg(default_value = ".")]
+        #[arg(default_value = ".", help = "path to git repo")]
         path: String,
     },
-    /// Run the daemon process (normally auto-spawned by the desktop app or a
-    /// command that needs it).
+    #[command(args_conflicts_with_subcommands = true, about = "run the daemon")]
     Daemon {
-        /// Stay attached to the terminal instead of logging to file.
-        #[arg(long)]
+        #[command(subcommand)]
+        command: Option<DaemonCommand>,
+        #[arg(long, help = "log to terminal instead of file")]
         foreground: bool,
     },
-    /// Ask a running daemon to shut down cleanly.
+    #[command(hide = true)]
     Kill,
-    #[command(
-        about = "Start the daemon when none runs and print its socket path (the desktop app runs this over ssh)"
-    )]
+    #[command(about = "ensure daemon runs and print socket path")]
     Socket,
-    /// Title this session (run from inside a berth agent session; agents
-    /// use it to auto-title on the first prompt).
+    #[command(about = "title current session")]
     Rename {
-        /// The new title; multiple words need no quotes.
-        #[arg(required = true, num_args = 1..)]
+        #[arg(required = true, num_args = 1.., help = "new title")]
         title: Vec<String>,
-        /// Replace an existing title instead of only filling in a missing one.
-        #[arg(long)]
+        #[arg(long, help = "overwrite existing title")]
         force: bool,
     },
-    /// Move this session into a worktree of its project (run from inside a
-    /// berth agent session; agents run it when you ask them to work in a
-    /// worktree). Creates the checkout when the branch has none, re-homes
-    /// the session at once, and restarts it resumed inside the worktree as
-    /// soon as the current turn ends.
+    #[command(about = "move current session to a worktree (stops turn)")]
     Worktree {
-        /// Branch name; several words are joined with hyphens, none at all
-        /// gets a random `<adj>-<noun>-<verb>` one.
         name: Vec<String>,
-        #[arg(
-            long,
-            value_name = "REF",
-            help = "Start point for a new branch (default: worktree_base in config.json, else develop, main or master)"
-        )]
+        #[arg(long, value_name = "REF", help = "branch start point")]
         base: Option<String>,
     },
-    /// Move this session into another project (run from inside a berth
-    /// agent session; agents run it when you ask them to go to another
-    /// repo). Adds the repo as a project when berth does not have it yet,
-    /// re-homes the session at once, and restarts it resumed there as soon
-    /// as the current turn ends.
-    Enter {
-        /// The repo's directory, or one of its worktrees.
-        dir: String,
+    #[command(about = "move current session to another repo (stops turn)")]
+    Enter { dir: String },
+    #[command(about = "end current session after turn, or end <session>")]
+    End {
+        #[arg(help = "session id, prefix, or name (default: current)")]
+        session: Option<String>,
     },
-    #[command(
-        about = "End this session once the current turn ends: its process stops and it moves to Ended in the Sessions tree, where opening it resumes the conversation, and later to the Archive per the session_archive_after setting (run from inside a berth agent session; agents run it when you ask them to end or close the session)"
-    )]
+    #[command(hide = true, name = "end-session")]
     EndSession,
-    /// Start a new agent session beside this one — same worktree, same
-    /// harness unless --kind names another — opening on the given task as
-    /// its first prompt (run from inside a berth agent session; agents run
-    /// it when you ask for a new berth session). The new row shows up in
-    /// the sessions list on its own; this session carries on untouched.
+    #[command(about = "start a sibling agent session in this worktree")]
     Spawn {
-        /// The task the new session starts on; multiple words need no quotes.
-        #[arg(required = true, num_args = 1..)]
+        #[arg(required = true, num_args = 1.., help = "initial task prompt")]
         task: Vec<String>,
-        /// Harness for the new session: claude, codex, grok or antigravity (default:
-        /// the same as this session's).
-        #[arg(long, value_name = "KIND", value_parser = parse_agent_kind)]
+        #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "claude|codex|grok|antigravity")]
         kind: Option<berth_core::AgentKind>,
         #[arg(
             long,
             value_name = "BRANCH",
-            help = "Start the session in this branch's worktree of the project instead, creating the branch and worktree when there is none"
+            help = "run in branch worktree (create if missing)"
         )]
         worktree: Option<String>,
         #[arg(
             long,
             value_name = "REF",
             requires = "worktree",
-            help = "Start point for a new --worktree branch (default: worktree_base in config.json, else develop, main or master)"
+            help = "branch start point"
         )]
         base: Option<String>,
     },
-    #[command(
-        about = "Start a new session in a project, in its root worktree or in a branch's worktree, opening on the prompt; prints its row as JSON"
-    )]
+    #[command(about = "start a session in a project (JSON)")]
     Start {
-        #[arg(help = "Project name, its repo directory or one of its worktree directories")]
+        #[arg(help = "project name, repo dir, or worktree dir")]
         project: String,
-        #[arg(required = true, num_args = 1.., help = "The task the session starts on; multiple words need no quotes")]
+        #[arg(required = true, num_args = 1.., help = "initial task prompt")]
         prompt: Vec<String>,
         #[arg(
             long,
             value_name = "BRANCH",
-            help = "Start in this branch's worktree, creating the branch and worktree when there is none"
+            help = "run in branch worktree (create if missing)"
         )]
         worktree: Option<String>,
         #[arg(
             long,
             value_name = "REF",
             requires = "worktree",
-            help = "Start point for a new --worktree branch (default: worktree_base in config.json, else develop, main or master)"
+            help = "branch start point"
         )]
         base: Option<String>,
-        #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "Harness: claude, codex, grok or antigravity (default: the calling session's, else claude)")]
+        #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "claude|codex|grok|antigravity")]
         kind: Option<berth_core::AgentKind>,
-        #[arg(long, help = "Model the agent starts with (default: the agent's own)")]
+        #[arg(long, help = "model id")]
         model: Option<String>,
-        #[arg(
-            long,
-            help = "Reasoning effort the agent starts with (default: the agent's own)"
-        )]
+        #[arg(long, help = "reasoning effort")]
         effort: Option<String>,
-        #[arg(long, conflicts_with = "terminal", help = "Start a chat session")]
+        #[arg(long, conflicts_with = "terminal", help = "start in chat mode")]
         chat: bool,
-        #[arg(
-            long,
-            conflicts_with = "chat",
-            help = "Start a terminal session instead of a chat one"
-        )]
+        #[arg(long, conflicts_with = "chat", help = "start in terminal mode")]
         terminal: bool,
-        #[arg(
-            long,
-            help = "Session title (default: agent-N, which the agent retitles on its first prompt)"
-        )]
+        #[arg(long, help = "session title")]
         name: Option<String>,
         #[arg(
             long,
             value_name = "SCOPE/NAME",
             conflicts_with_all = ["kind", "model", "effort", "chat", "terminal"],
-            help = "Start from an Agent Definition, such as personal/reviewer or org/fixer: its harness, model, effort, framing text and Setup Bundle"
+            help = "agent definition (e.g. personal/fixer)"
         )]
         definition: Option<String>,
         #[arg(
             long,
             value_name = "ACCOUNT",
             conflicts_with = "definition",
-            help = "Who pays for the session: a Model Account's name or personal (default: the Workspace's default)"
+            help = "model account name or personal"
         )]
         access: Option<String>,
         #[arg(
             long,
             value_name = "MACHINE",
             conflicts_with_all = ["label", "definition", "chat", "name", "access"],
-            help = "Start the session on this Machine of your hub instead of here: the hub sends it the work, and it checks the Project out when it has no copy; prints the placed work as JSON"
+            help = "place session on hub machine"
         )]
         on: Option<String>,
         #[arg(
             long,
             value_name = "LABEL",
             conflicts_with_all = ["on", "definition", "chat", "name", "access"],
-            help = "Start the session on one of your or the team's Machines that carries this label, such as gpu; repeat for more labels"
+            help = "place session on machine matching label"
         )]
         label: Vec<String>,
         #[arg(
             long,
             value_name = "ISOLATION",
             value_parser = ["host", "container", "sandbox"],
-            help = "With --on or --label: run the Agent on the Machine itself (host, the default) or in a container there; sandbox alone starts it in a cloud sandbox the team hub creates"
+            help = "host|container|sandbox"
         )]
         isolation: Option<String>,
         #[arg(
             long,
             value_name = "PROVIDER",
             requires = "isolation",
-            help = "With --isolation sandbox: the id of the hub's [[sandbox]] provider to use instead of its first one"
+            help = "sandbox provider id"
         )]
         sandbox: Option<String>,
         #[arg(
             long,
             value_name = "PROJECT",
             conflicts_with_all = ["base", "on", "label"],
-            help = "Another Project of the same Workspace the session writes to: it gets a worktree on the --worktree branch in the session's folder; repeat for more"
+            help = "add writable sibling project"
         )]
         write: Vec<String>,
         #[arg(
             long,
             value_name = "PROJECT",
             conflicts_with_all = ["base", "on", "label"],
-            help = "A Project of the same Workspace the session reads: the shared read-only checkout of its base branch, linked into the session's folder; repeat for more"
+            help = "add read-only sibling project"
         )]
         read: Vec<String>,
     },
-    #[command(
-        about = "Type a prompt into a session, or start a new session on it, after --in (once), repeating with --every"
-    )]
+    #[command(about = "schedule a prompt once or on an interval")]
     Schedule {
-        #[arg(required = true, num_args = 1.., help = "The prompt; multiple words need no quotes")]
+        #[arg(required = true, num_args = 1.., help = "prompt text")]
         prompt: Vec<String>,
-        #[arg(long = "in", value_name = "SPAN", value_parser = triggers::parse_span, help = "Delay before the first run: 30m, 2h, 1d")]
+        #[arg(long = "in", value_name = "SPAN", value_parser = triggers::parse_span, help = "delay (e.g. 30m, 2h, 1d)")]
         delay: std::time::Duration,
-        #[arg(long, value_name = "SPAN", value_parser = triggers::parse_span, help = "Repeat every span, at least 60s")]
+        #[arg(long, value_name = "SPAN", value_parser = triggers::parse_span, help = "repeat interval (min 60s)")]
         every: Option<std::time::Duration>,
         #[arg(long)]
         name: Option<String>,
@@ -277,293 +235,218 @@ enum Command {
     },
     #[command(
         args_conflicts_with_subcommands = true,
-        about = "Create a webhook that types a prompt into a session, or starts a new one; prints its secret once, or check a declarative webhook YAML file. Needs \"webhooks\": true in the config"
+        about = "create webhook prompt (needs webhooks: true)"
     )]
     Webhook {
         #[command(subcommand)]
         command: Option<WebhookCommand>,
-        #[arg(num_args = 1.., help = "The prompt; multiple words need no quotes")]
+        #[arg(num_args = 1.., help = "prompt text")]
         prompt: Vec<String>,
         #[arg(long)]
         name: Option<String>,
         #[command(flatten)]
         target: TargetArgs,
     },
-    #[command(about = "List scheduled prompts and webhooks as JSON, or delete one with --remove")]
+    #[command(about = "list schedules/webhooks (JSON) or remove one")]
     Triggers {
         #[arg(long, value_name = "ID")]
         remove: Option<String>,
     },
-    #[command(
-        about = "Check and compile a factory blueprint (the stages, roles and gates a harness publishes) into rules, and publish them"
-    )]
+    #[command(about = "validate, compile, or apply factory blueprints")]
     Blueprint {
         #[command(subcommand)]
         command: BlueprintCommand,
     },
-    /// Print the configured factory pre-review executor and its public settings as JSON.
+    #[command(about = "control factory work items and review routing")]
+    Factory {
+        #[command(subcommand)]
+        command: FactoryCommand,
+    },
+    #[command(hide = true)]
     FactoryReviewRoute {
-        /// Exactly the project whose factory profile should be read.
-        #[arg(long)]
+        #[arg(long, help = "project name")]
         project: Option<String>,
-        /// Read the immutable selection for this coordinator, without opening a new route.
-        #[arg(long, conflicts_with = "project")]
+        #[arg(long, conflicts_with = "project", help = "coordinator session id")]
         coordinator: Option<String>,
     },
-    #[command(
-        about = "Check, dry-run and publish rules written in YAML: a Trigger that picks Events and a Reaction of steps"
-    )]
+    #[command(about = "manage YAML automation rules")]
     Rules {
         #[command(subcommand)]
         command: RulesCommand,
     },
-    #[command(
-        about = "Read and write the issue tracker bound to a Workspace, with the tokens of your Connectors; prints JSON"
-    )]
+    #[command(about = "read/write workspace issue tracker (JSON)")]
     Tracker {
         #[arg(
             long,
             global = true,
             value_name = "ID|NAME",
-            help = "The Workspace (default: the calling Agent's, else the open one)"
+            help = "workspace id or name"
         )]
         workspace: Option<String>,
         #[command(subcommand)]
         command: tracker::TrackerCommand,
     },
-    #[command(
-        about = "Check, publish, list and delete Agent Definitions written in YAML: the role an Agent plays, with its harness, model, effort and Setup Bundle"
-    )]
+    #[command(about = "manage YAML agent definitions")]
     Definitions {
         #[command(subcommand)]
         command: DefinitionsCommand,
     },
-    #[command(
-        about = "Start, check, publish, list, delete and fork Apps: a folder with an app.yaml manifest and one self-contained index.html that runs in a panel and reaches Berth only through the App Bridge"
-    )]
+    #[command(about = "manage dock Apps")]
     Apps {
         #[command(subcommand)]
         command: AppsCommand,
     },
-    #[command(
-        about = "The Machines that run Agents for a hub: this daemon registers itself as one on each hub it reaches"
-    )]
+    #[command(about = "manage hub machines")]
     Machines {
         #[command(subcommand)]
         command: MachinesCommand,
     },
-    #[command(
-        about = "Fetch the Hub Store of each hub into this machine's read-only copy of it, or clone it with git to change it"
-    )]
+    #[command(about = "sync or clone Hub Store")]
     Store {
         #[command(subcommand)]
         command: StoreCommand,
     },
-    #[command(
-        about = "Read and post in channels: on the team hub set in the config, or on this machine when none is set; prints JSON"
-    )]
+    #[command(about = "manage task channels (JSON)")]
     Channel {
         #[command(subcommand)]
         command: ChannelCommand,
     },
-    #[command(
-        about = "Post to the Channel of this session's worktree, or to --channel: a summary or a result, or a question or approval for the person; prints JSON"
-    )]
+    #[command(about = "post summary, result, question, or approval (JSON)")]
     Post {
         #[arg(long, value_enum, default_value_t = PostKind::Summary)]
         kind: PostKind,
-        #[arg(
-            long,
-            help = "Channel key; inside a session it defaults to the key of the session's branch"
-        )]
+        #[arg(long, help = "channel key (default: current branch key)")]
         channel: Option<String>,
-        #[arg(
-            long,
-            value_name = "TEXT",
-            help = "An answer to pick from, for a question or an approval; repeat it for more. An approval with none offers Approve and Reject"
-        )]
+        #[arg(long, value_name = "TEXT", help = "choice option (repeatable)")]
         option: Vec<String>,
-        #[arg(required = true, num_args = 1.., help = "The text; multiple words need no quotes")]
+        #[arg(required = true, num_args = 1.., help = "message text")]
         text: Vec<String>,
     },
-    #[command(about = "Run the team hub, or pair and approve a device")]
+    #[command(about = "run team hub or manage devices")]
     Hub {
         #[command(subcommand)]
         command: HubCommand,
     },
-    #[command(
-        about = "Propose a map of the hub's Organization, Workspaces and their Projects, and apply it"
-    )]
+    #[command(about = "propose or apply hub org map")]
     Org {
         #[command(subcommand)]
         command: OrgCommand,
     },
-    #[command(
-        about = "Show the Model Access of this directory's Workspace as JSON: the kinds allowed, the accounts you can use, who pays by default"
-    )]
+    #[command(about = "show workspace model access (JSON)")]
     Access {
         #[command(subcommand)]
         command: Option<AccessCommand>,
     },
-    #[command(
-        about = "List as JSON the models and reasoning efforts of each enabled harness, as its chat sessions last reported them"
-    )]
+    #[command(about = "list available models and efforts (JSON)")]
     Models {
-        #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "Only this harness: claude, codex, grok or antigravity")]
+        #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "claude|codex|grok|antigravity")]
         kind: Option<berth_core::AgentKind>,
     },
-    #[command(
-        about = "List the subscription limit windows as JSON: how much of each is used and when it resets"
-    )]
+    #[command(about = "show subscription limit windows (JSON)")]
     Limits,
-    #[command(about = "List sessions as JSON (live ones; --all adds ended and archived)")]
+    #[command(about = "list sessions (JSON)")]
     Sessions {
-        #[arg(long, help = "Include ended and archived sessions")]
+        #[arg(long, help = "include ended and archived")]
         all: bool,
     },
-    #[command(
-        about = "List the sessions that need you as JSON: waiting on a permission or question, or finished a turn nobody has read"
-    )]
+    #[command(about = "list sessions waiting on you (JSON)")]
     Attention,
-    #[command(
-        about = "Send a message to a running session; prints JSON. The session is an id, an id prefix or an exact name"
-    )]
+    #[command(about = "send message to running session (JSON)")]
     Send {
         session: String,
-        #[arg(required = true, num_args = 1.., help = "The message; multiple words need no quotes")]
+        #[arg(required = true, num_args = 1.., help = "message text")]
         text: Vec<String>,
-        #[arg(
-            long,
-            help = "Terminal sessions only: leave the message in the input box without pressing Enter"
-        )]
+        #[arg(long, help = "type without pressing enter (terminal only)")]
         no_enter: bool,
     },
-    #[command(
-        about = "Bring back an ended or archived session, or an agent conversation Search knows, resuming its conversation, then type the prompt into it; prints its row as JSON. A running session is left as it is and only gets the prompt"
-    )]
+    #[command(about = "resume stopped session or conversation (JSON)")]
     Resume {
-        #[arg(
-            help = "Session id, id prefix or exact name, ended and archived ones included, or the agent CLI's conversation id"
-        )]
+        #[arg(help = "session id, prefix, name, or CLI conversation id")]
         session: String,
-        #[arg(num_args = 0.., help = "The next prompt; multiple words need no quotes")]
+        #[arg(num_args = 0.., help = "next prompt")]
         prompt: Vec<String>,
         #[arg(
             long,
             value_name = "DIR",
             conflicts_with = "project",
-            help = "Worktree or repo directory to resume an indexed conversation in"
+            help = "directory for indexed conversation"
         )]
         dir: Option<String>,
         #[arg(
             long,
             value_name = "PROJECT",
             conflicts_with = "dir",
-            help = "Project name, repo directory or worktree directory to resume an indexed conversation in"
+            help = "project for indexed conversation"
         )]
         project: Option<String>,
     },
-    #[command(
-        about = "List as JSON the modules a session's worktree changed and the other agents changing the same ones"
-    )]
+    #[command(about = "list overlapping module edits (JSON)")]
     Overlaps {
-        #[arg(
-            long,
-            help = "Session id, id prefix or exact name (default: the session running this command)"
-        )]
+        #[arg(long, help = "target session (default: current)")]
         session: Option<String>,
     },
-    #[command(
-        about = "Search indexed agent conversations across all harnesses or list recent ones; prints JSON"
-    )]
+    #[command(about = "search indexed conversations (JSON)")]
     Search {
-        #[arg(num_args = 0.., help = "Text to search for; omit to list recent conversations")]
+        #[arg(num_args = 0.., help = "query text (omit for recent)")]
         query: Vec<String>,
-        #[arg(long, value_name = "KIND", value_parser = transcripts::parse_searchable_kind, help = "Filter by agent kind: claude, codex, grok, antigravity or acp")]
+        #[arg(long, value_name = "KIND", value_parser = transcripts::parse_searchable_kind, help = "claude|codex|grok|antigravity|acp")]
         kind: Option<berth_core::AgentKind>,
-        #[arg(
-            long,
-            value_name = "DIR",
-            help = "Filter to conversations under this directory"
-        )]
+        #[arg(long, value_name = "DIR", help = "filter under directory")]
         cwd: Option<String>,
-        #[arg(long, value_name = "BRANCH", help = "Filter by git branch")]
+        #[arg(long, value_name = "BRANCH", help = "filter by git branch")]
         branch: Option<String>,
-        #[arg(long, value_name = "ID", help = "Filter by session id or prefix")]
+        #[arg(long, value_name = "ID", help = "filter by session id or prefix")]
         session: Option<String>,
-        #[arg(
-            long,
-            value_name = "SPAN",
-            help = "Only conversations updated within this span, such as 24h or 7d"
-        )]
+        #[arg(long, value_name = "SPAN", help = "age window (e.g. 24h, 7d)")]
         since: Option<String>,
-        #[arg(
-            long,
-            value_name = "N",
-            help = "Maximum conversations to return (default 20, max 200)"
-        )]
+        #[arg(long, value_name = "N", help = "max results (default: 20, max 200)")]
         limit: Option<u32>,
     },
-    #[command(
-        about = "Read a bounded slice of messages from an indexed or live conversation transcript; prints JSON"
-    )]
+    #[command(about = "read conversation messages (JSON)")]
     Transcript {
-        #[arg(help = "Conversation id, unique id prefix, or Berth session id/name")]
+        #[arg(help = "conversation id, prefix, or session id/name")]
         session: String,
-        #[arg(long, value_name = "KIND", value_parser = transcripts::parse_searchable_kind, help = "Disambiguate by agent kind: claude, codex, grok, antigravity or acp")]
+        #[arg(long, value_name = "KIND", value_parser = transcripts::parse_searchable_kind, help = "claude|codex|grok|antigravity|acp")]
         kind: Option<berth_core::AgentKind>,
-        #[arg(
-            long,
-            value_name = "N",
-            help = "Maximum messages to return (default 50, max 200)"
-        )]
+        #[arg(long, value_name = "N", help = "max messages (default: 50, max 200)")]
         limit: Option<u32>,
         #[arg(
             long,
             value_name = "KEY",
             conflicts_with = "before",
-            help = "Center the slice around this message key"
+            help = "center around message key"
         )]
         reach: Option<String>,
         #[arg(
             long,
             value_name = "KEY",
             conflicts_with = "reach",
-            help = "Read messages strictly before this message key"
+            help = "read messages before key"
         )]
         before: Option<String>,
     },
-    #[command(
-        about = "Serve MCP over stdio: tools to list sessions, see which need you, message one, start or resume one and list overlaps"
-    )]
+    #[command(about = "serve MCP tools over stdio")]
     Mcp,
-    /// Manage workspaces — named project groups.
+    #[command(about = "manage workspaces")]
     Workspace {
         #[command(subcommand)]
         command: WorkspaceCommand,
     },
-    #[command(
-        about = "List the Workspace Worktrees, or change the one this session works in: make one of its read Projects writable, add a Project to read, or move the read ones to their base (run from inside a berth agent session)"
-    )]
+    #[command(about = "manage multi-project workspace worktrees")]
     WorkspaceWorktree {
         #[command(subcommand)]
         command: WorkspaceWorktreeCommand,
     },
-    #[command(
-        about = "Install the shared setup named by shared_setup in the config into every project and worktree"
-    )]
+    #[command(about = "sync shared_setup into all checkouts")]
     SharedSetup {
         #[command(subcommand)]
         command: SharedSetupCommand,
     },
-    /// Install the latest published berth over this one.
+    #[command(about = "install latest release over this binary")]
     Upgrade {
-        /// Upgrade even when running from a local cargo build.
-        #[arg(long)]
+        #[arg(long, help = "overwrite a local cargo build")]
         force: bool,
     },
-    /// Installer hook: print the cutover note only when a live daemon is on
-    /// a different build than this binary (see `make install` / install.sh).
     #[command(hide = true, name = "_stale-daemon-note")]
     StaleDaemonNote,
 }
@@ -617,28 +500,19 @@ impl ChannelScopeArgs {
 
 #[derive(Subcommand)]
 enum ChannelCommand {
-    #[command(about = "List the channels you are in, with their unread counts")]
+    #[command(about = "list channels and unread counts")]
     List,
-    #[command(
-        about = "Create the channel for a Jira issue key, a merge request branch or a Worktree, or open it when it exists; with no key, inside a session, the key of the session's branch"
-    )]
+    #[command(about = "create or join a channel")]
     Open {
         key: Option<String>,
-        #[arg(
-            long,
-            help = "Make it a Shared Channel: everyone approved on the hub is in it, now and later. Needs admin.manage"
-        )]
+        #[arg(long, help = "create shared channel (admin.manage)")]
         shared: bool,
     },
-    #[command(
-        about = "Leave a channel: it goes from your list and your Agents leave it. A Shared Channel cannot be left"
-    )]
+    #[command(about = "leave a channel")]
     Leave { channel: String },
-    #[command(
-        about = "Delete a channel with its messages, for everyone: one you made, or any with a role that holds channels.delete"
-    )]
+    #[command(about = "delete a channel and its history")]
     Delete { channel: String },
-    #[command(about = "Print the events of a channel after a sequence number")]
+    #[command(about = "read events after seq")]
     Read {
         channel: String,
         #[command(flatten)]
@@ -646,66 +520,56 @@ enum ChannelCommand {
         #[arg(long, default_value_t = 0)]
         after: i64,
     },
-    #[command(
-        about = "Post a message in a channel; from inside a session it is posted as that Agent"
-    )]
+    #[command(hide = true, about = "post a message to a channel")]
     Post {
         channel: String,
         #[command(flatten)]
         scope: ChannelScopeArgs,
-        #[arg(required = true, num_args = 1.., help = "The message; multiple words need no quotes")]
+        #[arg(required = true, num_args = 1.., help = "message text")]
         message: Vec<String>,
     },
-    #[command(
-        about = "Set the note of a channel's task: every member's Agent that starts a session on the task gets it. The latest note wins; no text clears it"
-    )]
+    #[command(about = "set or clear channel task note")]
     Note {
         channel: String,
-        #[arg(num_args = 0.., help = "The note; multiple words need no quotes")]
+        #[arg(num_args = 0.., help = "note text (empty clears)")]
         text: Vec<String>,
     },
-    #[command(
-        about = "Answer your Agent's request in a channel: allow, deny or an option number; the free text of a question posted with berth post that has no options"
-    )]
+    #[command(about = "answer agent request (allow|deny|N|text)")]
     Answer {
         channel: String,
-        #[arg(help = "The seq of the request event, as `berth channel read` prints it")]
+        #[arg(help = "request event seq")]
         request: i64,
-        #[arg(required = true, num_args = 1.., help = "The answer; multiple words need no quotes")]
+        #[arg(required = true, num_args = 1.., help = "answer")]
         answer: Vec<String>,
     },
-    #[command(
-        about = "Deliver a colleague's message to your Agent as an instruction; without --agent, to each of your Agents it mentions"
-    )]
+    #[command(about = "forward colleague message as instruction")]
     Promote {
         channel: String,
-        #[arg(help = "The message's sequence number, as `berth channel read` prints it")]
+        #[arg(help = "message seq")]
         seq: i64,
         #[arg(long, value_name = "AGENT_ID")]
         agent: Option<String>,
     },
-    #[command(
-        about = "Let a colleague instruct one of your Agents in a channel: their mentions of it arrive as instructions"
-    )]
+    #[command(about = "allow colleague to instruct your agent")]
     Grant {
         channel: String,
         agent: String,
-        #[arg(help = "The colleague's hub member id, or their name as it shows in the channel")]
+        #[arg(help = "member id or display name")]
         colleague: String,
     },
-    #[command(about = "Take back a grant")]
+    #[command(about = "revoke colleague instruct grant")]
     Revoke {
         channel: String,
         agent: String,
         colleague: String,
     },
-    #[command(about = "List your grants, in one channel or in all")]
+    #[command(about = "list instruct grants")]
     Grants { channel: Option<String> },
 }
 
 #[derive(Subcommand)]
 enum HubCommand {
-    #[command(about = "Serve the hub; binds loopback unless --bind says otherwise")]
+    #[command(about = "run the team hub server")]
     Serve {
         #[arg(long, default_value = "127.0.0.1:7843")]
         bind: std::net::SocketAddr,
@@ -717,78 +581,50 @@ enum HubCommand {
             long,
             value_name = "PEM",
             requires = "key",
-            help = "Serve HTTPS with this certificate chain"
+            help = "TLS certificate chain"
         )]
         cert: Option<std::path::PathBuf>,
-        #[arg(
-            long,
-            value_name = "PEM",
-            requires = "cert",
-            help = "The private key of --cert"
-        )]
+        #[arg(long, value_name = "PEM", requires = "cert", help = "TLS private key")]
         key: Option<std::path::PathBuf>,
-        #[arg(
-            long,
-            value_name = "TOML",
-            help = "hub.toml: the public URL and the sign-in providers"
-        )]
+        #[arg(long, value_name = "TOML", help = "hub.toml config file")]
         config: Option<std::path::PathBuf>,
     },
-    #[command(about = "Step one: admit this device; prints its token, which opens nothing yet")]
+    #[command(about = "register device with hub (prints token)")]
     Pair {
         url: String,
         name: String,
-        #[arg(
-            long,
-            help = "Write the URL and the token to hub_url and hub_token in config.json and print only the id"
-        )]
+        #[arg(long, help = "write hub_url and hub_token to config.json")]
         save: bool,
     },
-    #[command(
-        about = "Step two: approve an admitted device with a role, or change the role of an approved one"
-    )]
+    #[command(about = "approve device or update its role")]
     Approve {
         url: String,
-        #[arg(
-            long,
-            help = "The admin token of `berth hub serve`, or the device token of someone whose role holds admin.manage"
-        )]
+        #[arg(long, help = "serve admin token or admin device token")]
         admin_token: String,
         id: String,
-        #[arg(
-            long,
-            default_value = "member",
-            help = "admin, member, guest, or the id of a custom role"
-        )]
+        #[arg(long, default_value = "member", help = "admin|member|guest or role id")]
         role: String,
     },
-    #[command(about = "List the devices of the hub with their status and role, and the roles")]
+    #[command(about = "list hub devices and roles")]
     Devices {
         url: String,
         #[arg(long)]
         admin_token: String,
     },
-    #[command(
-        about = "Sign in to the hub through its sign-in provider in the browser; the daemon keeps the Hub Session"
-    )]
+    #[command(about = "sign in via browser provider")]
     Login {
-        #[arg(help = "The hub's address; hub_url from the config when left out")]
+        #[arg(help = "hub url (default: config hub_url)")]
         url: Option<String>,
-        #[arg(long, help = "The sign-in provider's id, when the hub has several")]
+        #[arg(long, help = "provider id")]
         provider: Option<String>,
-        #[arg(
-            long,
-            help = "Add this identity to the member this daemon already is on the hub"
-        )]
+        #[arg(long, help = "link identity to current member")]
         link: bool,
     },
-    #[command(
-        about = "Sign out of the hub: the daemon ends its Hub Session and falls back to hub_token"
-    )]
+    #[command(about = "sign out and end hub session")]
     Logout,
     #[command(hide = true, name = "_store-hook")]
     StoreHook,
-    #[command(about = "Revoke a device: its token and its Agents stop working at once")]
+    #[command(about = "revoke device access immediately")]
     Revoke {
         url: String,
         #[arg(long)]
@@ -799,68 +635,44 @@ enum HubCommand {
 
 #[derive(Subcommand)]
 enum OrgCommand {
-    #[command(
-        about = "Propose a map that changes nothing until it is applied: one Workspace per forge group of the Projects in no Workspace, or the changes in --file; prints the proposal as JSON"
-    )]
+    #[command(about = "propose workspace/project map (JSON)")]
     Propose {
-        #[arg(
-            long,
-            help = "A JSON list of OrgChange, or a proposal printed by `berth org propose`"
-        )]
+        #[arg(long, help = "JSON OrgChange list or proposal file")]
         file: Option<std::path::PathBuf>,
     },
-    #[command(
-        about = "Apply a proposal; with --file, the edited changes are applied and kept instead. Needs workspaces.manage"
-    )]
+    #[command(about = "apply org proposal (workspaces.manage)")]
     Apply {
         id: String,
-        #[arg(
-            long,
-            help = "The edited map: a JSON list of OrgChange, or a proposal with `changes`"
-        )]
+        #[arg(long, help = "edited OrgChange JSON file")]
         file: Option<std::path::PathBuf>,
     },
 }
 
 #[derive(Subcommand)]
 enum AccessCommand {
-    #[command(
-        about = "Allow only these kinds of Model Access for org or workspace:<id>: personal, gateway, service_account. Needs models.manage"
-    )]
+    #[command(about = "set allowed model access kinds")]
     Set {
         scope: String,
-        #[arg(required = true, num_args = 1.., help = "The kinds, separated by spaces or commas")]
+        #[arg(required = true, num_args = 1.., help = "personal|gateway|service_account")]
         kinds: Vec<String>,
     },
-    #[command(
-        about = "Add, rotate or remove a Model Account on the hub; a secret is read from stdin. Needs models.manage"
-    )]
+    #[command(about = "manage team model accounts")]
     Account {
         #[command(subcommand)]
         command: AccountCommand,
     },
-    #[command(
-        about = "Show the token counts and cost the hub holds for team accounts, by account, rule, Workspace or member; your own rows without models.manage"
-    )]
+    #[command(about = "show team account token usage and cost")]
     Usage {
-        #[arg(
-            long,
-            value_name = "GROUP",
-            help = "Group by account, rule, workspace or member"
-        )]
+        #[arg(long, value_name = "GROUP", help = "account|rule|workspace|member")]
         by: Option<String>,
-        #[arg(
-            long,
-            value_name = "AGE",
-            help = "Only usage reported in this last span, such as 7d, 12h or 30m"
-        )]
+        #[arg(long, value_name = "AGE", help = "age window (e.g. 7d, 12h, 30m)")]
         since: Option<String>,
     },
 }
 
 #[derive(Subcommand)]
 enum AccountCommand {
-    #[command(about = "Add a gateway or a service account; reads its token or API key from stdin")]
+    #[command(about = "add gateway or service account (secret on stdin)")]
     Add {
         name: String,
         #[arg(
@@ -868,100 +680,82 @@ enum AccountCommand {
             value_name = "URL",
             conflicts_with = "service_account",
             required_unless_present = "service_account",
-            help = "A gateway: the Anthropic-compatible proxy its calls go through"
+            help = "Anthropic-compatible gateway url"
         )]
         gateway: Option<String>,
-        #[arg(long, help = "A service account: a vendor API key")]
+        #[arg(long, help = "vendor API key account")]
         service_account: bool,
-        #[arg(long, value_delimiter = ',', help = "Only these models (default: any)")]
+        #[arg(long, value_delimiter = ',', help = "allowed models")]
         models: Vec<String>,
         #[arg(
             long = "workspace",
             value_name = "ID",
-            help = "Only in this Workspace; repeat for more (default: the whole Organization)"
+            help = "restrict to workspace id"
         )]
         workspaces: Vec<String>,
-        #[arg(
-            long = "rate",
-            value_name = "PREFIX=IN,OUT",
-            help = "Price per million input and output tokens for models starting with PREFIX, such as claude-sonnet=3,15; repeat for more"
-        )]
+        #[arg(long = "rate", value_name = "PREFIX=IN,OUT", help = "cost per MTok")]
         rates: Vec<String>,
     },
-    #[command(about = "Replace a Model Account's secret, read from stdin")]
+    #[command(about = "rotate account secret (stdin)")]
     Rotate { name: String },
-    #[command(about = "Remove a Model Account")]
+    #[command(about = "remove model account")]
     Rm { name: String },
 }
 
 #[derive(clap::Args)]
 struct BlueprintFiles {
-    #[arg(help = "The blueprint file, JSON or YAML, version 1")]
+    #[arg(help = "blueprint JSON or YAML file")]
     file: std::path::PathBuf,
-    #[arg(
-        long = "override",
-        value_name = "FILE",
-        help = "A project's override: states, stages and gates replace the blueprint's of the same id, events those of the same `on`"
-    )]
+    #[arg(long = "override", value_name = "FILE", help = "project override file")]
     overlay: Option<std::path::PathBuf>,
 }
 
 #[derive(clap::Args)]
 struct BlueprintRunner {
-    #[arg(long, help = "The Project the roles run in")]
+    #[arg(long, help = "project name")]
     project: String,
     #[arg(
         long = "semaphore",
         value_name = "NAME",
-        help = "A semaphore every stage with a worktree takes, such as `cargo`; repeat for more"
+        help = "required semaphore name"
     )]
     semaphores: Vec<String>,
-    #[arg(
-        long,
-        help = "Never approve a gate on the owner's behalf, even where its `skip` holds"
-    )]
+    #[arg(long, help = "disable automatic gate skips")]
     no_skip: bool,
-    #[arg(
-        long,
-        help = "The team reviews merge requests: the runner opens one at the first review gate, the owner hands it back for review or returns it, and a fixer's replies wait for the owner as drafts"
-    )]
+    #[arg(long, help = "enable team MR review gates")]
     team_review: bool,
     #[arg(
         long,
         value_name = "BRANCH",
         requires = "team_review",
-        help = "The branch the factory's merge request targets, such as `develop` (`main` when left out)"
+        help = "MR target branch"
     )]
     to: Option<String>,
 }
 
 #[derive(Subcommand)]
 enum BlueprintCommand {
-    #[command(about = "Install one blueprint with project bindings and optional overrides")]
+    #[command(about = "install blueprint with project bindings")]
     Install {
         file: std::path::PathBuf,
-        #[arg(long, help = "JSON project bindings, one per tracker")]
+        #[arg(long, help = "JSON bindings file")]
         bindings: std::path::PathBuf,
-        #[arg(long, help = "Print compiled YAML without saving or publishing")]
+        #[arg(long, help = "print compiled YAML without publishing")]
         dry_run: bool,
     },
-    #[command(
-        about = "Check a blueprint and compile it; prints each problem with its file and line"
-    )]
+    #[command(about = "validate blueprint file")]
     Check {
         #[command(flatten)]
         files: BlueprintFiles,
     },
-    #[command(about = "Print the rules a blueprint compiles to, as YAML documents")]
+    #[command(about = "print compiled rule YAML")]
     Compile {
         #[command(flatten)]
         files: BlueprintFiles,
         #[command(flatten)]
         runner: BlueprintRunner,
     },
-    #[command(
-        about = "Compile a blueprint and publish its rules as your personal rules on this machine's hub, each a new version of the rule with its name"
-    )]
+    #[command(about = "compile and publish blueprint rules")]
     Apply {
         #[command(flatten)]
         files: BlueprintFiles,
@@ -997,248 +791,275 @@ fn blueprint_args(
 }
 
 #[derive(Subcommand)]
+enum DaemonCommand {
+    #[command(about = "stop the daemon and all sessions")]
+    Stop,
+}
+
+#[derive(Subcommand)]
+enum FactoryCommand {
+    #[command(about = "retry failed stage of a work item")]
+    Retry {
+        #[arg(help = "work item key (e.g. owner/repo#12)")]
+        key: String,
+    },
+    #[command(about = "record decision on a work item")]
+    Decide {
+        #[arg(help = "work item key")]
+        key: String,
+        text: String,
+    },
+    #[command(about = "message live stage session of work item")]
+    Tell {
+        #[arg(help = "work item key")]
+        key: String,
+        text: String,
+    },
+    #[command(about = "propose answer to open plan card")]
+    Propose {
+        #[arg(help = "work item key")]
+        key: String,
+        #[arg(help = "answer lines")]
+        answer: String,
+    },
+    #[command(about = "show factory pre-review executor (JSON)")]
+    ReviewRoute {
+        #[arg(long, help = "project name")]
+        project: Option<String>,
+        #[arg(long, conflicts_with = "project", help = "coordinator session id")]
+        coordinator: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
 enum RulesCommand {
-    #[command(
-        about = "Check a rule file against the rule format; prints each problem with its line and column"
-    )]
+    #[command(about = "validate rule YAML file")]
     Check { file: std::path::PathBuf },
-    #[command(
-        about = "Dry run: start a rule with an Event and print, as JSON lines, each input and the commands it would give; nothing runs"
-    )]
+    #[command(about = "dry-run rule against an event (JSONL)")]
     Test {
         file: std::path::PathBuf,
-        #[arg(
-            long,
-            value_name = "JSON|FILE",
-            help = "The Event, inline JSON or a file: id, at_ms, kind, payload and source"
-        )]
+        #[arg(long, value_name = "JSON|FILE", help = "event JSON or file path")]
         event: String,
-        #[arg(
-            long,
-            value_name = "OPTION",
-            help = "The answer to every ask (default: its first option)"
-        )]
+        #[arg(long, value_name = "OPTION", help = "default answer for asks")]
         answer: Option<String>,
     },
-    #[command(
-        about = "Check a rule file, then publish it as your personal rule on this machine's hub: a new version of your rule with the same name, or a new rule"
-    )]
+    #[command(about = "validate and publish rule")]
     Apply { file: std::path::PathBuf },
-    #[command(about = "List your published rules with their id, status and version")]
+    #[command(about = "list published rules")]
     List,
-    #[command(about = "Delete one of your published rules with all its versions")]
+    #[command(about = "delete a rule and its versions")]
     Rm { id: String },
-    #[command(
-        about = "Run the failed stage of a Work Item again: its last run failed (an offline Machine, a VPN down) and nothing moved it since"
-    )]
+    #[command(hide = true)]
     Retry {
-        #[arg(help = "The Work Item's key, such as owner/repo#12")]
+        #[arg(help = "work item key (e.g. owner/repo#12)")]
         key: String,
     },
-    #[command(
-        about = "Record a decision in a Work Item's log: the stages that run after it get it in their prompt"
-    )]
+    #[command(hide = true)]
     Decide {
-        #[arg(help = "The Work Item's key, such as owner/repo#12")]
+        #[arg(help = "work item key")]
         key: String,
         text: String,
     },
-    #[command(
-        about = "Send a message to the live stage session of a Work Item and post it in the Work Item's Channel"
-    )]
+    #[command(hide = true)]
     Tell {
-        #[arg(help = "The Work Item's key, such as owner/repo#12")]
+        #[arg(help = "work item key")]
         key: String,
         text: String,
     },
-    #[command(
-        about = "Propose an answer to a Work Item's open plan card: the owner sends it with one click in the Work Item's Channel"
-    )]
+    #[command(hide = true)]
     Propose {
-        #[arg(help = "The Work Item's key, such as owner/repo#12")]
+        #[arg(help = "work item key")]
         key: String,
-        #[arg(help = "The answer lines, such as approve, Q2: B, D3: <decision>")]
+        #[arg(help = "answer lines")]
         answer: String,
     },
 }
 
 #[derive(Subcommand)]
 enum WebhookCommand {
-    #[command(
-        about = "Check a declarative webhook YAML file against the Webhook format; prints each problem with its line and column"
-    )]
+    #[command(about = "validate webhook YAML file")]
     Check { file: std::path::PathBuf },
 }
 
 #[derive(Subcommand)]
 enum DefinitionsCommand {
-    #[command(
-        about = "Check a Definition file against the Definition format; prints each problem with its line and column"
-    )]
+    #[command(about = "validate definition YAML file")]
     Check { file: std::path::PathBuf },
-    #[command(
-        about = "Check a Definition file, then publish it: personal on the hub on this machine, workspace:<id> or org on the team hub"
-    )]
+    #[command(about = "validate and publish definition")]
     Apply { file: std::path::PathBuf },
-    #[command(
-        about = "List the Definitions in this machine's copy of each Hub Store, with their harness, model, effort and Setup Bundle"
-    )]
+    #[command(about = "list definitions from Hub Store copy")]
     List,
-    #[command(about = "Delete a Definition: its scope (personal, workspace:<id> or org) and name")]
+    #[command(about = "delete definition by scope and name")]
     Rm { scope: String, name: String },
 }
 
 #[derive(Subcommand)]
 enum AppsCommand {
-    #[command(
-        about = "Write a starter App into <dir>: app.yaml and an index.html with a small App Bridge client; the name is the folder's unless --name is given"
-    )]
+    #[command(about = "scaffold a starter App folder")]
     New {
         dir: std::path::PathBuf,
         #[arg(long)]
         name: Option<String>,
     },
-    #[command(
-        about = "Check an App folder: the manifest against the App format, the App Bridge version, the permissions and the size of index.html"
-    )]
+    #[command(about = "validate App folder and manifest")]
     Check { dir: std::path::PathBuf },
-    #[command(
-        about = "Check an App folder, then publish it to the Hub Store of its scope: personal on the hub on this machine, workspace:<id> or org on the team hub; from an Agent it waits for its owner in the Inbox"
-    )]
+    #[command(about = "validate and publish App to Hub Store")]
     Publish { dir: std::path::PathBuf },
-    #[command(
-        about = "List the Apps you can open from this machine's copy of each Hub Store, with their scope, title, permissions and version"
-    )]
+    #[command(about = "list Apps from Hub Store copy")]
     List,
-    #[command(about = "Delete an App: its scope (personal, workspace:<id> or org) and name")]
+    #[command(about = "delete App by scope and name")]
     Rm { scope: String, name: String },
-    #[command(
-        about = "Copy a default App into your own Apps on the hub on this machine, to change it; it stays based on the default it was copied from"
-    )]
+    #[command(about = "fork default App into personal scope")]
     Fork { name: String },
-    #[command(
-        about = "Merge the default App shipped with this berth into your fork of it; on a conflict nothing is saved and the folder with the marked files is printed"
-    )]
+    #[command(about = "rebase forked App onto bundled default")]
     Rebase { name: String },
 }
 
 #[derive(Subcommand)]
 enum MachinesCommand {
-    #[command(
-        about = "List the Machines of each hub this daemon reaches: name, owner, live or offline, and for your own and the team's Machines their team status, Agents running and labels"
-    )]
-    List {
-        #[arg(long, help = "Print the list as JSON")]
-        json: bool,
-    },
-    #[command(
-        about = "Show what this machine offers as a Machine: its id and name, labels, isolation kinds, the agent CLIs found on the PATH, capacity, and whether each hub has it registered"
-    )]
+    #[command(about = "list machines on each hub")]
+    List,
+    #[command(about = "show what this machine offers")]
     Check,
-    #[command(
-        about = "Approve a Machine its owner offers as a team Machine, or take it back with --off (machines.manage, or the owner)"
-    )]
+    #[command(about = "approve or revoke team machine")]
     Team {
         name: String,
-        #[arg(long, help = "Make it a Machine of its owner only again")]
+        #[arg(long, help = "make machine owner-only")]
         off: bool,
     },
-    #[command(about = "Take a Machine off the hub; its pending work fails")]
+    #[command(about = "remove machine from hub")]
     Rm { name: String },
-    #[command(
-        about = "Install berth on a host over ssh, start its daemon and pair it with your team hub; approves it when you hold admin.manage"
-    )]
+    #[command(about = "install berth over ssh and pair machine")]
     Add {
-        #[arg(help = "The ssh destination, such as user@build-box")]
+        #[arg(help = "ssh destination (e.g. user@host)")]
         destination: String,
-        #[arg(
-            long,
-            help = "The device name on the hub; the host part of the destination when left out"
-        )]
+        #[arg(long, help = "device name on hub")]
         name: Option<String>,
     },
 }
 
 #[derive(Subcommand)]
 enum StoreCommand {
-    #[command(
-        about = "Fetch the Hub Store of this machine's hub and of the team hub now; a hub that does not answer keeps the copy fetched last"
-    )]
+    #[command(about = "fetch Hub Store copies now")]
     Sync,
-    #[command(
-        about = "Clone a Hub Store with git into <dir> (hub-store by default); git pull and git push there sign in through berth, so no token is written into the clone"
-    )]
+    #[command(about = "clone Hub Store with git")]
     Clone {
         dir: Option<std::path::PathBuf>,
-        #[arg(
-            long,
-            value_enum,
-            help = "personal for a copy of the hub on this machine to read, team for the team hub; the team hub when you are signed in to one"
-        )]
+        #[arg(long, value_enum, help = "personal|team")]
         hub: Option<store::CloneHub>,
     },
-    #[command(
-        about = "The git credential helper that berth store clone sets: git runs it with get, store or erase, people do not"
-    )]
+    #[command(about = "git credential helper (used by git)")]
     Credential { action: String },
 }
 
 #[derive(Subcommand)]
 enum SharedSetupCommand {
-    #[command(
-        about = "Fetch the shared setup when it is a repository, then update every checkout from it"
-    )]
+    #[command(about = "fetch and apply shared_setup")]
     Sync,
 }
 
 #[derive(Subcommand)]
 enum WorkspaceCommand {
-    /// Create a workspace (does not open it).
+    #[command(about = "create workspace")]
     Add { name: String },
-    /// Make a workspace the one berth opens into.
+    #[command(about = "set default workspace")]
     Open { name: String },
-    /// List workspaces; `*` marks the one new instances open into.
+    #[command(about = "list workspaces (* marks default)")]
     List,
-    /// Delete an empty workspace.
+    #[command(about = "delete empty workspace")]
     Delete { name: String },
-    /// Rename a workspace.
+    #[command(about = "rename workspace")]
     Rename { name: String, new_name: String },
 }
 
 #[derive(Subcommand)]
 enum WorkspaceWorktreeCommand {
-    #[command(
-        about = "Make a Project writable in this session: a read one gets a worktree on the session branch with its uncommitted changes, a new one is added with a worktree"
-    )]
+    #[command(about = "make project writable in session")]
     Write {
-        #[arg(help = "The Project's name or directory, in the session's Workspace")]
+        #[arg(help = "project name or dir")]
         project: String,
     },
-    #[command(
-        about = "Add a Project of the session's Workspace to read, as a link to the shared read-only checkout of its base branch"
-    )]
+    #[command(about = "add read-only project to session")]
     Read {
-        #[arg(help = "The Project's name or directory, in the session's Workspace")]
+        #[arg(help = "project name or dir")]
         project: String,
     },
-    #[command(
-        about = "Fetch the base branch of each read Project and move its shared checkout there; one with uncommitted changes stays where it is"
-    )]
+    #[command(about = "update shared read checkouts")]
     Refresh,
-    #[command(
-        about = "Print the Workspace Worktrees on this machine with their Projects, modes and checkouts, and the shared read checkouts, as JSON"
-    )]
+    #[command(about = "list workspace worktrees (JSON)")]
     List,
 }
 
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if raw_args.len() <= 2
+        && matches!(
+            raw_args.get(1).and_then(|arg| arg.to_str()),
+            None | Some("-h" | "--help")
+        )
+    {
+        print!("{}", help::render_root(&Cli::command()));
+        return Ok(());
+    }
+    let wants_json = raw_args
+        .iter()
+        .skip(1)
+        .take_while(|arg| *arg != "--")
+        .any(|arg| *arg == "--json");
+    let cli = match Cli::try_parse_from(&raw_args) {
+        Ok(cli) => cli,
+        Err(err)
+            if matches!(
+                err.kind(),
+                clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+            ) =>
+        {
+            err.print()?;
+            return Ok(());
+        }
+        Err(err) if wants_json => {
+            println!(
+                "{}",
+                serde_json::json!({ "ok": false, "error": err.to_string().trim() })
+            );
+            std::process::exit(1);
+        }
+        Err(err) => err.exit(),
+    };
+    let json = cli.json;
+    if let Err(err) = dispatch(cli) {
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({ "ok": false, "error": format!("{err:#}") })
+            );
+            std::process::exit(1);
+        }
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn dispatch(cli: Cli) -> Result<()> {
+    let json = cli.json;
     berth_core::env::check_isolation_vars().map_err(anyhow::Error::msg)?;
-    if let Some(note) = berth_daemon::pacer_migration::run()? {
-        eprintln!("berth: {note}");
+    if !matches!(&cli.command, Some(Command::Help { .. })) {
+        if let Some(note) = berth_daemon::pacer_migration::run()? {
+            eprintln!("berth: {note}");
+        }
     }
     match cli.command {
-        Some(Command::Daemon { foreground }) => {
+        Some(Command::Help { all, topic }) => {
+            help::print_help_for(&mut Cli::command(), all, &topic)
+        }
+        Some(Command::Daemon {
+            command: Some(DaemonCommand::Stop),
+            ..
+        }) => client::run_kill(json),
+        Some(Command::Daemon {
+            command: None,
+            foreground,
+        }) => {
             let runtime = std::path::absolute(berth_core::paths::runtime_dir())?;
             std::env::set_var(berth_core::env::RUNTIME_DIR, runtime);
             init_daemon_logging(foreground)?;
@@ -1247,7 +1068,7 @@ fn main() -> Result<()> {
                 &berth_core::paths::daemon_log_path(),
             )
         }
-        Some(Command::Add { path }) => client::run_add_project(path),
+        Some(Command::Add { path }) => client::run_add_project(path, json),
         Some(Command::Workspace { command }) => {
             use client::WorkspaceOp;
             let op = match command {
@@ -1259,21 +1080,21 @@ fn main() -> Result<()> {
                     WorkspaceOp::Rename { name, new_name }
                 }
             };
-            client::run_workspace(op)
+            client::run_workspace(op, json)
         }
         Some(Command::WorkspaceWorktree { command }) => match command {
             WorkspaceWorktreeCommand::Write { project } => {
-                workspace_worktree::run_set(project, true)
+                workspace_worktree::run_set(project, true, json)
             }
             WorkspaceWorktreeCommand::Read { project } => {
-                workspace_worktree::run_set(project, false)
+                workspace_worktree::run_set(project, false, json)
             }
-            WorkspaceWorktreeCommand::Refresh => workspace_worktree::run_refresh(),
+            WorkspaceWorktreeCommand::Refresh => workspace_worktree::run_refresh(json),
             WorkspaceWorktreeCommand::List => workspace_worktree::run_list(),
         },
         Some(Command::SharedSetup {
             command: SharedSetupCommand::Sync,
-        }) => shared_setup::run_sync(),
+        }) => shared_setup::run_sync(json),
         Some(Command::Sessions { all }) => sessions::run_sessions(all),
         Some(Command::Attention) => sessions::run_attention(),
         Some(Command::Models { kind }) => routing::run_models(kind),
@@ -1325,25 +1146,26 @@ fn main() -> Result<()> {
             before,
         }),
         Some(Command::Mcp) => mcp::run_mcp(),
-        Some(Command::Kill) => client::run_kill(),
-        Some(Command::Socket) => client::run_socket(),
+        Some(Command::Kill) => client::run_kill(json),
+        Some(Command::Socket) => client::run_socket(json),
         Some(Command::Rename { title, force }) => {
             let mode = if force {
                 client::RenameMode::Force
             } else {
                 client::RenameMode::Auto
             };
-            client::run_rename(title.join(" "), mode)
+            client::run_rename(title.join(" "), mode, json)
         }
-        Some(Command::Worktree { name, base }) => client::run_worktree(name.join(" "), base),
-        Some(Command::Enter { dir }) => client::run_enter(dir),
-        Some(Command::EndSession) => client::run_end_session(),
+        Some(Command::Worktree { name, base }) => client::run_worktree(name.join(" "), base, json),
+        Some(Command::Enter { dir }) => client::run_enter(dir, json),
+        Some(Command::End { session }) => client::run_end(session, json),
+        Some(Command::EndSession) => client::run_end(None, json),
         Some(Command::Spawn {
             task,
             kind,
             worktree,
             base,
-        }) => client::run_spawn(task.join(" "), kind, worktree, base),
+        }) => client::run_spawn(task.join(" "), kind, worktree, base, json),
         Some(Command::Start {
             project,
             prompt,
@@ -1406,87 +1228,97 @@ fn main() -> Result<()> {
             every,
             name,
             target,
-        }) => triggers::run_schedule(prompt.join(" "), name, delay, every, target.into()),
+        }) => triggers::run_schedule(prompt.join(" "), name, delay, every, target.into(), json),
         Some(Command::Webhook {
             command,
             prompt,
             name,
             target,
         }) => match command {
-            Some(WebhookCommand::Check { file }) => webhooks::run_check(&file),
+            Some(WebhookCommand::Check { file }) => webhooks::run_check(&file, json),
             None => {
                 if prompt.is_empty() {
                     anyhow::bail!(
                         "pass a prompt to create a webhook, or run `berth webhook check <file>`"
                     );
                 }
-                triggers::run_webhook(prompt.join(" "), name, target.into())
+                triggers::run_webhook(prompt.join(" "), name, target.into(), json)
             }
         },
-        Some(Command::Triggers { remove }) => triggers::run_triggers(remove),
+        Some(Command::Triggers { remove }) => triggers::run_triggers(remove, json),
         Some(Command::Blueprint { command }) => match command {
             BlueprintCommand::Install {
                 file,
                 bindings,
                 dry_run,
-            } => blueprint::install(&file, &bindings, dry_run),
+            } => blueprint::install(&file, &bindings, dry_run, json),
             BlueprintCommand::Check { files } => {
-                blueprint::run_check(&blueprint_args(files, None).0)
+                blueprint::run_check(&blueprint_args(files, None).0, json)
             }
             BlueprintCommand::Compile { files, runner } => {
                 let (files, options) = blueprint_args(files, Some(runner));
-                blueprint::run_compile(&files, &options)
+                blueprint::run_compile(&files, &options, json)
             }
             BlueprintCommand::Apply { files, runner } => {
                 let (files, options) = blueprint_args(files, Some(runner));
-                blueprint::run_apply(&files, &options)
+                blueprint::run_apply(&files, &options, json)
             }
+        },
+        Some(Command::Factory { command }) => match command {
+            FactoryCommand::Retry { key } => rules::run_retry(key, json),
+            FactoryCommand::Decide { key, text } => rules::run_decide(key, text, json),
+            FactoryCommand::Tell { key, text } => rules::run_tell(key, text, json),
+            FactoryCommand::Propose { key, answer } => rules::run_propose(key, answer, json),
+            FactoryCommand::ReviewRoute {
+                project,
+                coordinator,
+            } => factory_review::run(project.as_deref(), coordinator.as_deref()),
         },
         Some(Command::FactoryReviewRoute {
             project,
             coordinator,
         }) => factory_review::run(project.as_deref(), coordinator.as_deref()),
         Some(Command::Rules { command }) => match command {
-            RulesCommand::Check { file } => rules::run_check(&file),
+            RulesCommand::Check { file } => rules::run_check(&file, json),
             RulesCommand::Test {
                 file,
                 event,
                 answer,
             } => rules::run_test(&file, &event, answer),
-            RulesCommand::Apply { file } => rules::run_apply(&file),
-            RulesCommand::List => rules::run_list(),
-            RulesCommand::Rm { id } => rules::run_rm(id),
-            RulesCommand::Retry { key } => rules::run_retry(key),
-            RulesCommand::Decide { key, text } => rules::run_decide(key, text),
-            RulesCommand::Tell { key, text } => rules::run_tell(key, text),
-            RulesCommand::Propose { key, answer } => rules::run_propose(key, answer),
+            RulesCommand::Apply { file } => rules::run_apply(&file, json),
+            RulesCommand::List => rules::run_list(json),
+            RulesCommand::Rm { id } => rules::run_rm(id, json),
+            RulesCommand::Retry { key } => rules::run_retry(key, json),
+            RulesCommand::Decide { key, text } => rules::run_decide(key, text, json),
+            RulesCommand::Tell { key, text } => rules::run_tell(key, text, json),
+            RulesCommand::Propose { key, answer } => rules::run_propose(key, answer, json),
         },
         Some(Command::Tracker { workspace, command }) => tracker::run(command, workspace),
         Some(Command::Definitions { command }) => match command {
-            DefinitionsCommand::Check { file } => definitions::run_check(&file),
-            DefinitionsCommand::Apply { file } => definitions::run_apply(&file),
-            DefinitionsCommand::List => definitions::run_list(),
-            DefinitionsCommand::Rm { scope, name } => definitions::run_rm(scope, name),
+            DefinitionsCommand::Check { file } => definitions::run_check(&file, json),
+            DefinitionsCommand::Apply { file } => definitions::run_apply(&file, json),
+            DefinitionsCommand::List => definitions::run_list(json),
+            DefinitionsCommand::Rm { scope, name } => definitions::run_rm(scope, name, json),
         },
         Some(Command::Apps { command }) => match command {
-            AppsCommand::New { dir, name } => apps::run_new(&dir, name),
-            AppsCommand::Check { dir } => apps::run_check(&dir),
-            AppsCommand::Publish { dir } => apps::run_publish(&dir),
-            AppsCommand::List => apps::run_list(),
-            AppsCommand::Rm { scope, name } => apps::run_rm(scope, name),
-            AppsCommand::Fork { name } => apps::run_fork(name),
-            AppsCommand::Rebase { name } => apps::run_rebase(name),
+            AppsCommand::New { dir, name } => apps::run_new(&dir, name, json),
+            AppsCommand::Check { dir } => apps::run_check(&dir, json),
+            AppsCommand::Publish { dir } => apps::run_publish(&dir, json),
+            AppsCommand::List => apps::run_list(json),
+            AppsCommand::Rm { scope, name } => apps::run_rm(scope, name, json),
+            AppsCommand::Fork { name } => apps::run_fork(name, json),
+            AppsCommand::Rebase { name } => apps::run_rebase(name, json),
         },
         Some(Command::Machines { command }) => match command {
-            MachinesCommand::List { json } => machines::run_list(json),
-            MachinesCommand::Check => machines::run_check(),
+            MachinesCommand::List => machines::run_list(json),
+            MachinesCommand::Check => machines::run_check(json),
             MachinesCommand::Team { name, off } => machines::run_team(name, off),
             MachinesCommand::Rm { name } => machines::run_rm(name),
             MachinesCommand::Add { destination, name } => machines_add::run_add(destination, name),
         },
         Some(Command::Store { command }) => match command {
-            StoreCommand::Sync => store::run_sync(),
-            StoreCommand::Clone { dir, hub } => store::run_clone(dir, hub),
+            StoreCommand::Sync => store::run_sync(json),
+            StoreCommand::Clone { dir, hub } => store::run_clone(dir, hub, json),
             StoreCommand::Credential { action } => store::run_credential(&action),
         },
         Some(Command::Post {
@@ -1494,7 +1326,7 @@ fn main() -> Result<()> {
             channel,
             option,
             text,
-        }) => channel::run_entry(channel, kind.into(), text.join(" "), option),
+        }) => channel::run_entry(channel, kind.into(), text.join(" "), option, json),
         Some(Command::Channel { command }) => match command {
             ChannelCommand::List => channel::run_list(),
             ChannelCommand::Open { key, shared } => channel::run_open(key, shared),
@@ -1570,11 +1402,11 @@ fn main() -> Result<()> {
         },
         Some(Command::Org { command }) => match command {
             OrgCommand::Propose { file } => org::run_propose(file.as_deref()),
-            OrgCommand::Apply { id, file } => org::run_apply(id, file.as_deref()),
+            OrgCommand::Apply { id, file } => org::run_apply(id, file.as_deref(), json),
         },
         Some(Command::Access { command }) => match command {
             None => access::run_show(),
-            Some(AccessCommand::Set { scope, kinds }) => access::run_set(&scope, &kinds),
+            Some(AccessCommand::Set { scope, kinds }) => access::run_set(&scope, &kinds, json),
             Some(AccessCommand::Usage { by, since }) => {
                 access::run_usage(by.as_deref(), since.as_deref())
             }
@@ -1586,18 +1418,21 @@ fn main() -> Result<()> {
                     models,
                     workspaces,
                     rates,
-                } => access::run_account_add(access::NewAccount {
-                    name,
-                    gateway,
-                    models,
-                    workspaces,
-                    rates,
-                }),
-                AccountCommand::Rotate { name } => access::run_account_rotate(&name),
-                AccountCommand::Rm { name } => access::run_account_rm(&name),
+                } => access::run_account_add(
+                    access::NewAccount {
+                        name,
+                        gateway,
+                        models,
+                        workspaces,
+                        rates,
+                    },
+                    json,
+                ),
+                AccountCommand::Rotate { name } => access::run_account_rotate(&name, json),
+                AccountCommand::Rm { name } => access::run_account_rm(&name, json),
             },
         },
-        Some(Command::Upgrade { force }) => upgrade::run_upgrade(force),
+        Some(Command::Upgrade { force }) => upgrade::run_upgrade(force, json),
         Some(Command::StaleDaemonNote) => {
             if berth_daemon::lifecycle::daemon_is_stale() {
                 println!("note: the running daemon was built from older code.");
@@ -1606,9 +1441,9 @@ fn main() -> Result<()> {
             Ok(())
         }
         None => match cli.dir {
-            Some(dir) => client::run_add_project(dir),
+            Some(dir) => client::run_add_project(dir, json),
             None => {
-                Cli::command().print_help()?;
+                print!("{}", help::render_root(&Cli::command()));
                 Ok(())
             }
         },

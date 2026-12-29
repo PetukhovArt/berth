@@ -962,6 +962,7 @@ async fn antigravity_reconnect_keeps_context_when_resume_defaults_to_another_mod
             next_queue_id: AtomicU64::new(1),
             prompt_item: Mutex::new(None),
             shared_hooks: Mutex::new(None),
+            guidance_sent: AtomicBool::new(true),
         });
         daemon
             .acp
@@ -1360,6 +1361,7 @@ async fn session_info_update_only_renames_when_auto_title_pending() {
         next_queue_id: AtomicU64::new(1),
         prompt_item: Mutex::new(None),
         shared_hooks: Mutex::new(None),
+        guidance_sent: AtomicBool::new(true),
     };
 
     let title_update = |title: &str| {
@@ -2473,6 +2475,7 @@ async fn acp_sessions_report_pids_to_metrics_without_duplicating_restore() {
             next_queue_id: AtomicU64::new(1),
             prompt_item: Mutex::new(None),
             shared_hooks: Mutex::new(None),
+            guidance_sent: AtomicBool::new(true),
         })
     };
 
@@ -2596,4 +2599,59 @@ async fn acp_sessions_report_pids_to_metrics_without_duplicating_restore() {
 
     daemon.acp.kill(&direct_id);
     daemon.acp.kill(&translated_id);
+}
+
+#[tokio::test]
+async fn passthrough_acp_appends_cli_guidance_once_after_first_user_prompt() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    let host = RecordingHost::new("ok");
+    let agent = AgentId::generate();
+    let provider = AcpProvider {
+        id: "mock".into(),
+        name: "Mock".into(),
+        command: "mock".into(),
+        args: vec![],
+        driver: berth_core::acp::ACP_DRIVER.into(),
+        enabled: true,
+    };
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "mock-guidance".into(),
+            provider,
+            false,
+            None,
+            None,
+            host.clone(),
+        )
+        .unwrap();
+    let live = daemon.acp.get(&agent).unwrap();
+    daemon.acp_prompt(&agent, "first").await.unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        while host.prompts.lock().unwrap().is_empty()
+            || live.turn_open.load(std::sync::atomic::Ordering::SeqCst)
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("first prompt did not finish");
+    daemon.acp_prompt(&agent, "second").await.unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        while host.prompts.lock().unwrap().len() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("second prompt did not arrive");
+    let prompts = host.prompts.lock().unwrap();
+    assert_eq!(prompts.len(), 2);
+    assert_eq!(prompts[0][0]["text"], "first");
+    assert_eq!(prompts[0][1]["text"], crate::guidance::CLI_GUIDANCE);
+    assert_eq!(prompts[1].as_array().unwrap().len(), 1);
+    assert_eq!(prompts[1][0]["text"], "second");
+    drop(prompts);
+    daemon.acp.kill(&agent);
 }

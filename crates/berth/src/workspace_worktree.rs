@@ -34,7 +34,7 @@ fn print_warnings(reply: &Value) {
     }
 }
 
-pub fn run_set(project: String, write: bool) -> Result<()> {
+pub fn run_set(project: String, write: bool, json: bool) -> Result<()> {
     let verb = if write { "write" } else { "read" };
     let set = hub_reply(ClientRequest::SetWorkspaceWorktreeEntry {
         req_id: ONE_SHOT_REQ_ID,
@@ -43,8 +43,15 @@ pub fn run_set(project: String, write: bool) -> Result<()> {
         project: as_sent(&project),
         write,
     })?;
-    print_warnings(&set);
-    println!("{}", set["note"].as_str().unwrap_or_default());
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({ "ok": true, "result": set }))?
+        );
+    } else {
+        print_warnings(&set);
+        println!("{}", set["note"].as_str().unwrap_or_default());
+    }
     Ok(())
 }
 
@@ -56,12 +63,19 @@ pub fn run_list() -> Result<()> {
     Ok(())
 }
 
-pub fn run_refresh() -> Result<()> {
+pub fn run_refresh(json: bool) -> Result<()> {
     let refreshed = hub_reply(ClientRequest::RefreshWorkspaceWorktree {
         req_id: ONE_SHOT_REQ_ID,
         agent: Some(own_agent("refresh")?),
         workspace_worktree: None,
     })?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({ "ok": true, "result": refreshed }))?
+        );
+        return Ok(());
+    }
     let projects = refreshed["projects"]
         .as_array()
         .cloned()

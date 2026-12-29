@@ -57,7 +57,7 @@ file or a missing key means the default.
 | `claude_limits` | `false` | let the daemon read Claude Code's sign-in and ask Anthropic for your 5-hour and weekly usage every minute; off means no file read and no network call |
 | `grok_limits` | `false` | let the daemon read the Grok CLI's sign-in (`$GROK_HOME/auth.json`) and ask xAI for your weekly or monthly subscription usage every minute, so the router counts Grok's limit like Claude's and Codex's; an API key sign-in has no such limit. The desktop app's `daemon.grokLimits` sets it |
 | `checkpoints_claude` | `false` | take Checkpoints for Claude agents too; Claude Code has its own `/rewind`, so they are off by default. Other agents always take them, and Checkpoints already taken stay listed and restorable. The desktop app's `daemon.checkpointsClaude` sets it |
-| `turn_summary` | `true` | when an Agent ends a turn without posting to its Channel (`berth post`, `berth channel post`), post the first 700 characters of its last message to the Channel of its branch as a summary; code blocks become `(code on screen)` and no model is called. Agents whose last message berth cannot read, such as Grok in a terminal, get none. The desktop app's `daemon.turnSummary` sets it |
+| `turn_summary` | `true` | when an Agent ends a turn without posting to its Channel (`berth post`), post the first 700 characters of its last message to the Channel of its branch as a summary; code blocks become `(code on screen)` and no model is called. Agents whose last message berth cannot read, such as Grok in a terminal, get none. The desktop app's `daemon.turnSummary` sets it |
 | `channels` | `true` | allow this daemon and its embedded hub to create channels and post messages, including feedback requests and automatic turn summaries. Off, the desktop app hides the Channels section and `berth post` reports that Channels are off. Other members and rules running on a separate team hub use that hub's settings. The desktop app's `daemon.channels` sets it |
 | `continue_after_limit` | `true` | when a usage limit stopped an Agent's turn and the reset time is known, type a short prompt asking it to continue a minute after the limit resets. An Agent you prompted in the meantime, archived, ended, or that the router moved to another Agent or model is left alone. Off, the Inbox row shows Continue now instead. The desktop app's `daemon.continueAfterLimit` sets it |
 | `suggested_prompts` | `false` | read the next prompt Claude suggests in a terminal session when a turn ends, and show it in that session's Chat view (`Tab` fills it in, `Escape` hides it). Applies to sessions started after the change. The desktop app's `daemon.suggestedPrompts` sets it |
@@ -73,7 +73,7 @@ file or a missing key means the default.
 | `messenger_webhook_url` | none | an incoming-webhook URL to post `{"text": "..."}` to; set turns the chat bridge on |
 | `channel_chain_limit` | `4` | how many Agent-authored messages in a row a channel delivers to Sessions before it stops, so two Agents cannot loop |
 | `git_init_on_create` | `true` | `git init` a directory that `Add Project` creates because it did not exist |
-| `machine_name` | the host name | the name of this machine on the hubs it registers on; a team hub refuses a name another Machine has (see Machines in [cli.md](cli.md#machines)) |
+| `machine_name` | the host name | the name of this machine on the hubs it registers on; a team hub refuses a name another Machine has (see [Machines](team-hub.md#machines) and [Team](cli.md#team)) |
 | `machine_labels` | `[]` | labels added to the ones berth finds, such as `["gpu", "vpn"]`; work that asks for a label goes only to a Machine that has it |
 | `machine_accept` | `["own"]` | who may start Agents on this machine: `own` for your own member, `team` to offer it to the team (an admin approves it), or member ids |
 | `machine_max_agents` | `4` | how many Agents this machine runs at once for work from a hub; a full Machine is skipped |
@@ -549,9 +549,9 @@ and no local reviewer is substituted if the external worker is offline.
 
 The factory coordinator pins the selection for its session. New
 settings apply to new sessions, not to an already selected reviewer.
-`berth factory-review-route --project <name>` reports the selection.
+`berth factory review-route --project <name>` reports the selection.
 A reviewer serving that handoff reads the pinned selection with
-`berth factory-review-route --coordinator <id>`, which never falls
+`berth factory review-route --coordinator <id>`, which never falls
 back to the current settings or creates a new route.
 
 ## Model router

@@ -5,7 +5,7 @@
 {"type":"expect_outbound","label":"session/new","frame":{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"<workspace>","mcpServers":[]}}}
 {"type":"emit_inbound","label":"session/new","frame":{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s-1"}}}
 {"type":"berth","call":{"call":"prompt","args":{"text":"set it up"}}}
-{"type":"expect_outbound","label":"session/prompt","frame":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"s-1","prompt":[{"type":"text","text":"set it up"}]}}}
+{"type":"expect_outbound","label":"session/prompt","frame":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"s-1","prompt":[{"type":"text","text":"set it up"},{"type":"text","text":"<any>"}]}}}
 {"type":"emit_raw_inbound","label":"elicitation/create","line":"{\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"s-1\",\"mode\":\"form\",\"message\":\"Which stack?\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"stack\":{\"type\":\"string\",\"title\":\"Stack\",\"oneOf\":[{\"const\":\"web\",\"title\":\"Web\"},{\"const\":\"cli\",\"title\":\"CLI\"}]},\"extras\":{\"type\":\"array\",\"title\":\"Extras\",\"items\":{\"anyOf\":[{\"const\":\"lint\",\"title\":\"Lint\"},{\"const\":\"ci\",\"title\":\"CI\"}]}},\"note\":{\"type\":\"string\",\"title\":\"Note\"}}}}}"}
 {"type":"berth","call":{"call":"answer","args":{"form":{"note":["keep it small"]}}}}
 {"type":"expect_outbound","label":"elicitation answer","frame":{"jsonrpc":"2.0","id":77,"result":{"action":"accept","content":{"note":"keep it small"}}}}

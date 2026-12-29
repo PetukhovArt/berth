@@ -31,6 +31,7 @@ pub mod feedback;
 mod front_door;
 pub mod git;
 pub mod git_exclude;
+pub mod guidance;
 pub mod hooks;
 mod hub_admin;
 mod hub_apps;
