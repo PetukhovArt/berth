@@ -168,6 +168,5 @@ export const forge = {
     },
     failed: 'Could not start the architecture map',
     retry: 'Try again',
-    hint: 'Press 3 inside the map for the Merge request view',
     frame: 'Stratum visualizer',  },
 } as const;

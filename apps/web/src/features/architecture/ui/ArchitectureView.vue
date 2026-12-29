@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
 import { ExternalLink, LoaderCircle, RefreshCw, TriangleAlert } from '../../../shared/ui/icons';
-import { VButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { VButton, VIconButton } from '../../../shared/ui/kit';
 import { describeError, openUrl } from '../../../shared/api/connectors/api';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { architectureProgress, architectureRelease, architectureStart, type ArchitectureParams, type Progress, type Visualizer } from '../model/stratum';
@@ -85,7 +85,6 @@ onBeforeUnmount(() => {
 <template>
   <section class="arch" data-testid="architecture-view">
     <header class="bar">
-      <span class="hint vr-truncate" data-testid="architecture-hint">{{ t('forge.stratum.hint') }}</span>
       <VIconButton :loading="loading" :label="t('forge.stratum.retry')" data-testid="architecture-reload" @click="start">
         <template #icon><RefreshCw :size="14" /></template>
       </VIconButton>
@@ -119,15 +118,10 @@ onBeforeUnmount(() => {
   display: flex;
   flex: none;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--vr-space-2);
   padding: var(--vr-space-1) var(--vr-space-3);
   border-bottom: 1px solid var(--vr-color-border);
-}
-
-.hint {
-  flex: 1;
-  font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-text-muted);
 }
 
 .frame {

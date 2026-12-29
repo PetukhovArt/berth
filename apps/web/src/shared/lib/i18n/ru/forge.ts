@@ -171,6 +171,5 @@ export const forge: Translation<typeof en> = {
     },
     failed: 'Не удалось запустить карту архитектуры',
     retry: 'Повторить',
-    hint: 'Нажмите 3 внутри карты, чтобы открыть вид Merge request',
     frame: 'Визуализатор Stratum',  },
 };

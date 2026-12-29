@@ -8,6 +8,7 @@
 - Fixed missing subscription limits in the New Session agent list and below the selected agent.
 - Fixed chats losing their reading position when returning from Settings.
 - Fixed the Orchestrator button and model menu showing the general effort instead of the selected planner effort.
+- Fixed Architecture opening Stratum in module view instead of showing the changes in the selected merge request.
 
 ## 0.31.0 (2026-12-28)
 

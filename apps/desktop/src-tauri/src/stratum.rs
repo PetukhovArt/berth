@@ -4,6 +4,9 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use axum::extract::State;
+use axum::http::{header, HeaderMap, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -515,6 +518,83 @@ async fn evict_for_room() {
     }
 }
 
+const MR_HEAD: &str = r#"<head><script>
+{
+  const key = 'stratum.nav';
+  let nav;
+  try { nav = JSON.parse(localStorage.getItem(key)); } catch {}
+  try { localStorage.setItem(key, JSON.stringify({ ...nav, view: 'mr' })); } catch {}
+}
+</script>"#;
+
+async fn merge_request_view(address: &str, stopped: oneshot::Receiver<()>) -> Option<String> {
+    let upstream = address
+        .strip_prefix("http://127.0.0.1:")?
+        .trim_end_matches('/')
+        .parse::<u16>()
+        .ok()?;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(60))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .ok()?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.ok()?;
+    let host = listener.local_addr().ok()?.to_string();
+    let url = format!("http://{host}");
+    let app = axum::Router::new()
+        .fallback(axum::routing::get(stratum_asset))
+        .with_state((client, upstream, host));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                let _ = stopped.await;
+            })
+            .await;
+    });
+    Some(url)
+}
+
+async fn stratum_asset(
+    State((client, port, host)): State<(reqwest::Client, u16, String)>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Result<Response, StatusCode> {
+    if headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        != Some(host.as_str())
+    {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let path = uri.path_and_query().ok_or(StatusCode::BAD_REQUEST)?;
+    let url = format!(
+        "http://127.0.0.1:{port}/{}",
+        path.as_str().trim_start_matches('/')
+    );
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    let status = response.status();
+    let mime = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .cloned()
+        .unwrap_or_else(|| header::HeaderValue::from_static("application/octet-stream"));
+    let headers = [(header::CONTENT_TYPE, mime)];
+    let body = response
+        .bytes()
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    if uri.path() == "/" && status.is_success() {
+        let html = std::str::from_utf8(&body).map_err(|_| StatusCode::BAD_GATEWAY)?;
+        return Ok((status, headers, html.replacen("<head>", MR_HEAD, 1)).into_response());
+    }
+    Ok((status, headers, body).into_response())
+}
+
 async fn launch(
     runner: &Runner,
     dir: &Path,
@@ -554,6 +634,7 @@ async fn launch(
         .take()
         .ok_or_else(|| crate::host_text!("noStderr"))?;
     let (found, ready) = oneshot::channel::<String>();
+    let (shutdown, stopped) = oneshot::channel();
     let sink = log.clone();
     tokio::spawn(async move {
         let mut found = Some(found);
@@ -567,34 +648,35 @@ async fn launch(
             }
             push(&sink, line);
         }
+        let _ = shutdown.send(());
     });
     let outcome = tokio::time::timeout(READY_TIMEOUT, ready).await;
-    match outcome {
-        Ok(Ok(url)) => Ok((child, url)),
-        other => {
-            if let Some(pid) = child.id() {
-                kill_tree(pid);
-            }
-            let _ = child.wait().await;
-            let tail = locked(log)
-                .lines
-                .iter()
-                .rev()
-                .take(8)
-                .rev()
-                .cloned()
-                .collect::<Vec<_>>()
-                .join("\n");
-            Err(match other {
-                Err(_) => crate::host_text!(
-                    "stratumTimeout",
-                    seconds = READY_TIMEOUT.as_secs(),
-                    tail = tail
-                ),
-                _ => crate::host_text!("stratumNoAddress", tail = tail),
-            })
+    if let Ok(Ok(url)) = &outcome {
+        if let Some(view) = merge_request_view(url, stopped).await {
+            return Ok((child, view));
         }
     }
+    if let Some(pid) = child.id() {
+        kill_tree(pid);
+    }
+    let _ = child.wait().await;
+    let tail = locked(log)
+        .lines
+        .iter()
+        .rev()
+        .take(8)
+        .rev()
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    Err(match outcome {
+        Err(_) => crate::host_text!(
+            "stratumTimeout",
+            seconds = READY_TIMEOUT.as_secs(),
+            tail = tail
+        ),
+        _ => crate::host_text!("stratumNoAddress", tail = tail),
+    })
 }
 
 pub async fn stratum_release(key: String) -> Result<(), String> {
