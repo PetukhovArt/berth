@@ -1,5 +1,5 @@
 import { computed, shallowRef, watch, type Ref } from 'vue';
-import { isSearchableMessageQuery, useBerth, useLoadedChannelMessages, useOpenWorkspace, useSessionDock, type ConversationHit, type WorktreeNode } from '../../../entities/session';
+import { isSearchableMessageQuery, useBerth, useLoadedChannelMessages, useOpenWorkspace, useSessionDock, useSessionStates, type ConversationHit, type WorktreeNode } from '../../../entities/session';
 import { quickItems, useWorkTree, type QuickItem } from '../../../features/work-tree';
 import { readContext } from '../../../shared/lib/commands/context';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
@@ -23,7 +23,6 @@ type SearchOptions = {
   excludeActions?: readonly string[];
 };
 
-const ARCHIVED_KINDS = new Set(['archived', 'archived-external']);
 const SCOPES: readonly SearchScope[] = ['all', ...SCOPE_KINDS];
 const GROUP_PRIORITY: readonly SearchKind[] = ['actions', 'sessions', 'mr', 'tasks', 'files', 'messages', 'channels'];
 const SESSION_PRIORITY: Readonly<Record<string, number>> = { session: 3, external: 2, 'ended-session': 1, archived: 0, 'archived-external': 0 };
@@ -43,6 +42,7 @@ const timeOf = (value: number | string | null | undefined): number => {
 };
 
 const entryTime = (entry: QuickItem): number => entry.at ?? timeOf(entry.node.data?.item?.updated_at ?? entry.node.data?.issue?.updated);
+const manualPriority = (entry: QuickItem): number => Number(entry.node.data?.session?.creationSource === 'manual');
 
 function withoutPlaceholder(items: readonly QuickItem[]): QuickItem[] {
   const placeholder = t('workbench.notInProject');
@@ -60,6 +60,7 @@ export function useSearch(options: SearchOptions) {
   const berth = useBerth();
   const dock = useDock();
   const sessionDock = useSessionDock();
+  const states = useSessionStates();
   const openWorkspace = useOpenWorkspace();
   const { all } = useWorkTree();
   const loadedChannels = useLoadedChannelMessages();
@@ -138,15 +139,14 @@ export function useSearch(options: SearchOptions) {
   const wantsMessages = computed(() => scope.value === 'all' || scope.value === 'sessions' || scope.value === 'messages');
   const openChannelsOnly = computed(() => scope.value === 'channels');
   const transcripts = useTranscriptSearch(query);
-  const items = computed(() => withoutPlaceholder(quickItems(all.value, true)));
   const hasText = computed(() => text.value.length > 0);
+  const items = computed(() => withoutPlaceholder(quickItems(all.value, hasText.value, states.value)));
   const listing = computed(() => hasText.value || options.browse === true);
 
   const entityRows = computed(() => {
-    const out: Record<'sessions' | 'mr' | 'tasks', SearchRow[]> = { sessions: [], mr: [], tasks: [] };
+    const out: Record<'sessions' | 'mr' | 'tasks', Extract<SearchRow, { entry: QuickItem }>[]> = { sessions: [], mr: [], tasks: [] };
     if (!listing.value) return out;
-    const pool = hasText.value ? items.value : items.value.filter((entry) => !ARCHIVED_KINDS.has(entry.node.kind));
-    for (const { item: entry } of rank(words.value, pool, (item) => ({
+    for (const { item: entry } of rank(words.value, items.value, (item) => ({
       text: item.search,
       title: item.node.label,
       at: entryTime(item),
@@ -283,7 +283,11 @@ export function useSearch(options: SearchOptions) {
         const unfolded = kind === 'messages' && scope.value !== 'messages';
         const rows = unfolded ? messageRows.value.filter((row) => !folds.value.claimed.has(row.id)) : allRows.value[kind];
         if (!rows.length) return [];
-        const shown = capped(kind, rows);
+        const ordered =
+          kind === 'sessions' && hasText.value
+            ? [...entityRows.value.sessions].sort((a, b) => manualPriority(b.entry) - manualPriority(a.entry) || entryTime(b.entry) - entryTime(a.entry))
+            : rows;
+        const shown = capped(kind, ordered);
         const total = kind === 'messages' ? counts.value.messages - (unfolded ? folds.value.claimed.size : 0) : rows.length;
         return [{ group: { kind, total, rows: shown, hidden: rows.length - shown.length, folded: unfolded && folds.value.claimed.size > 0 }, tier: rowTier(rows[0]) }];
       })

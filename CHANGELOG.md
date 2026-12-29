@@ -4,11 +4,14 @@
 
 - Changed desktop chats to leave the changed file list in Changes when that panel is available.
 - Changed Memory to omit provider quota windows.
+- Changed Quick Open and Search to use compact rows and keep the selected category when opening the full results.
+- Changed session search to show manually created sessions first and sort each group by most recent activity.
 - Fixed dictated text remaining in the composer after sending with Enter.
 - Fixed missing subscription limits in the New Session agent list and below the selected agent.
 - Fixed chats losing their reading position when returning from Settings.
 - Fixed the Orchestrator button and model menu showing the general effort instead of the selected planner effort.
 - Fixed Architecture opening Stratum in module view instead of showing the changes in the selected merge request.
+- Fixed session search missing ended sessions, full session names in work items and sessions outside the selected workspace.
 
 ## 0.31.0 (2026-12-28)
 

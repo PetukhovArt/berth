@@ -3,23 +3,22 @@ import { computed, shallowRef, useTemplateRef } from 'vue';
 import { Archive, Trash2 } from '../../../shared/ui/icons';
 import { VContextMenu, VMessage, VMiddleTruncate, VRowButton, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { archiveAgent, deleteAgent, unarchiveAgent, type SessionNode, StatusIcon, useAction, useSessionDock } from '../../../entities/session';
+import { archiveAgent, deleteAgent, type SessionNode, StatusIcon, useAction } from '../../../entities/session';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
-import { sessionMarkActions } from '../../../features/work-tree';
+import { openEndedSession, sessionMarkActions } from '../../../features/work-tree';
 import SessionLocation from './SessionLocation.vue';
 import SessionDeleteConfirm from './SessionDeleteConfirm.vue';
 const props = defineProps<{ session: SessionNode; where?: string | undefined; ambiguous?: boolean; workspace?: boolean; cursor?: boolean; mark?: string; shown?: string; when?: string }>();
 const phone = useIsPhone();
 const providerMark = computed(() => props.mark ?? props.session.limitKind ?? props.session.kind);
 
-const dock = useSessionDock();
 const marks = useTemplateRef<InstanceType<typeof VContextMenu>>('marks');
 const markItems = computed(() => sessionMarkActions(props.session));
 const confirming = shallowRef(false);
 const action = useAction();
 
-async function open() {
-  if (await action.run(() => unarchiveAgent(props.session.id))) dock.openWhenListed(props.session.ref);
+function open() {
+  void action.run(() => openEndedSession(props.session));
 }
 
 function archive() {

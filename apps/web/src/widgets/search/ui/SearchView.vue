@@ -13,7 +13,7 @@ import SearchResult from './SearchResult.vue';
 
 const GROUP_CAP = 50;
 
-const { t, formatNumber } = useI18n();
+const { t } = useI18n();
 const search = useSearch({ query: searchQuery, scope: searchScope, limit: () => GROUP_CAP });
 const { text, groups, rows, scopeOptions, scopeModel } = search;
 const input = useTemplateRef<{ focus: () => void }>('input');
@@ -48,23 +48,24 @@ onMounted(() => input.value?.focus());
       <div class="field">
         <Search :size="14" class="field-icon" />
         <UiInput ref="input" v-model="searchQuery" class="query" type="text" autocomplete="off" :placeholder="t('search.placeholder')" :aria-label="t('search.query')" data-testid="search-input" @keydown="onKey" />
+        <span v-if="search.searching.value" class="searching vr-truncate" role="status" data-testid="search-searching">{{ t('search.searching') }}</span>
       </div>
-      <VChipGroup v-model="scopeModel" :options="scopeOptions" :label="t('search.scopeLabel')" test-id="search-scope" />
+      <VChipGroup class="scopes" v-model="scopeModel" :options="scopeOptions" :label="t('search.scopeLabel')" test-id="search-scope" @click="($event as PointerEvent).pointerType === 'mouse' && input?.focus()" />
     </header>
-    <SearchNotes :too-short="search.tooShort.value" :open-channels-only="search.openChannelsOnly.value" :searching="search.searching.value" :progress="search.progress.value" :error="search.messageError.value" @retry="search.retryMessages" />
+    <SearchNotes :too-short="search.tooShort.value" :open-channels-only="search.openChannelsOnly.value" :progress="search.progress.value" :error="search.messageError.value" @retry="search.retryMessages" />
     <p v-if="!text" class="empty" data-testid="search-hint">{{ t('search.hint') }}</p>
     <SearchEmpty v-else-if="search.nothing.value" :query="text" :can-widen="searchScope !== 'all'" @widen="searchScope = 'all'" @clear="clearQuery" />
     <ul v-show="rows.length" ref="list" class="results" role="listbox" :aria-label="t('search.title')">
       <template v-for="group in groups" :key="group.kind">
-        <li class="group" role="presentation" :data-testid="`search-group-${group.kind}`">
-          <span class="group-name">{{ search.groupLabel(group) }}</span>
-          <span class="group-count">{{ formatNumber(group.total) }}</span>
+        <li v-if="searchScope === 'all'" class="group" role="presentation" :data-testid="`search-group-${group.kind}`">
+          {{ search.groupLabel(group) }}
         </li>
         <SearchResult
           v-for="row in group.rows"
           :key="row.id"
           testid="search-result"
           :row="row"
+          :compact="searchScope === 'sessions'"
           :query="text"
           :current="positions.get(row.id) === index"
           :blocked="search.blockedReason(row)"
@@ -75,13 +76,14 @@ onMounted(() => input.value?.focus());
           @open-conversation="search.choose(search.foldedInto(row) ?? row, $event)"
         />
         <li v-if="group.hidden > 0" role="presentation" class="more-row">
-          <VButton class="more" text severity="secondary" size="small" :label="t('search.showAll', { count: formatNumber(group.total) })" :data-testid="`search-show-all-${group.kind}`" @click="search.showAll(group.kind)" />
+          <VButton class="more" text severity="secondary" size="small" :label="t('search.showAll')" :data-testid="`search-show-all-${group.kind}`" @click="search.showAll(group.kind)" />
         </li>
       </template>
     </ul>
   </section>
 </template>
 
+<style scoped src="./search.css"></style>
 <style scoped>
 .search {
   display: flex;
@@ -98,12 +100,11 @@ onMounted(() => input.value?.focus());
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: var(--vr-space-2);
-  padding: var(--vr-space-3) var(--vr-page-gutter);
-  border-bottom: 1px solid var(--vr-color-border);
+  padding-top: var(--vr-space-2);
 }
 
 .field {
+  margin-inline: var(--vr-space-2);
   display: flex;
   align-items: center;
   gap: var(--vr-space-2);
@@ -143,28 +144,12 @@ onMounted(() => input.value?.focus());
 }
 
 .results {
-  container: search-list / inline-size;
   flex: 1;
   min-height: 0;
   margin: 0;
-  padding: var(--vr-space-1) var(--vr-space-2) var(--vr-space-3);
+  padding: var(--vr-space-1) var(--vr-space-1) var(--vr-space-3);
   overflow-y: auto;
   list-style: none;
-}
-
-.group {
-  display: flex;
-  align-items: baseline;
-  gap: var(--vr-space-2);
-  padding: var(--vr-space-3) var(--vr-space-3) var(--vr-space-1);
-  color: var(--vr-color-text-subtle);
-  font-size: var(--vr-font-size-xs);
-  font-weight: 600;
-}
-
-.group-count {
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
 }
 
 .more-row {

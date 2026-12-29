@@ -13,10 +13,10 @@ const searchPanel = (): PanelSpec => ({ id: SEARCH_PANEL, component: 'search', t
 
 export const reviveSearch = (id: string): PanelSpec | undefined => (id === SEARCH_PANEL ? searchPanel() : undefined);
 
-export function openSearch(query?: string): void {
+export function openSearch(query?: string, scope: SearchScope = 'all'): void {
   if (query !== undefined) {
     searchQuery.value = query;
-    searchScope.value = 'all';
+    searchScope.value = scope;
   }
   useDock().openPanel(searchPanel());
   searchFocus.value++;

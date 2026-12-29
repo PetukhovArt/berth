@@ -15,7 +15,7 @@ export const search = {
   },
   channelsGroup: 'Загруженные каналы хаба',
   openChannelsOnly: 'Поиск охватывает сообщения, загруженные в память из каналов хаба. Незагруженные и локальные каналы не включаются.',
-  allResults: 'Все результаты ({count})',
+  allResults: 'Открыть в поиске',
   hint: 'Введите запрос: поиск идёт по сессиям, MR, задачам, файлам, действиям, загруженным каналам хаба и тексту диалогов Claude и Codex.',
   minChars: 'Чтобы искать по тексту диалогов, добавьте слово не короче {count} символов.',
   searching: 'Ищем по диалогам…',
@@ -30,7 +30,7 @@ export const search = {
   },
   matches: { one: '{count} совпадение', few: '{count} совпадения', many: '{count} совпадений', other: '{count} совпадения' },
   otherConversations: 'Другие переписки',
-  showAll: 'Показать все: {count}',
+  showAll: 'Показать ещё',
   role: {
     user: 'Вы',
     assistant: 'Агент',
@@ -39,5 +39,4 @@ export const search = {
     archived: 'Верните сессию из архива, чтобы открыть её',
     gone: 'Этой сессии больше нет',
   },
-  channelMessage: '# {channel} · {author}',
 } as const;

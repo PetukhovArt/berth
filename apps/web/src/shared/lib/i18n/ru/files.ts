@@ -53,7 +53,4 @@ export const files: Translation<typeof en> = {
     filter: 'Фильтр Markdown-файлов',
     none: 'В этом рабочем дереве нет Markdown-файлов',
   },
-  switcher: {
-    hint: 'Enter открывает, Ctrl+Enter показывает все результаты',
-  },
 };

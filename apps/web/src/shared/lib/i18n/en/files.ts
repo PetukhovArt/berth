@@ -50,7 +50,4 @@ export const files = {
     filter: 'Filter Markdown files',
     none: 'No Markdown files in this worktree',
   },
-  switcher: {
-    hint: 'Enter opens, Ctrl+Enter shows all results',
-  },
 } as const;

@@ -33,6 +33,7 @@ type Agent = {
   unseen: boolean;
   status_changed_at: number;
   kind: AgentKind;
+  creation_source?: 'manual' | 'agent' | null;
   backend?: Backend;
   model: string | null;
   effort: string | null;
@@ -186,7 +187,7 @@ export type SessionEvent = { type: 'reset'; data: string } | { type: 'output'; d
 
 type NodeStatus = AgentStatus | 'shell' | 'closed';
 export type SessionStatus = NodeStatus | 'limit';
-export type SessionNode = { key: string; id: string; ref: SessionRef; name: string; status: NodeStatus; unseen: boolean; alive: boolean; kind?: AgentKind; limitKind?: AgentKind; changedAt?: number; providerError?: ProviderError; suggestion?: RouteSuggestion };
+export type SessionNode = { key: string; id: string; ref: SessionRef; name: string; status: NodeStatus; unseen: boolean; alive: boolean; kind?: AgentKind; creationSource?: Agent['creation_source']; limitKind?: AgentKind; changedAt?: number; providerError?: ProviderError; suggestion?: RouteSuggestion };
 type EndedSessionNode = SessionNode & { endedAt: number };
 export type WorktreeNode = { id: string; path: string; branch: string; main: boolean; sessions: SessionNode[]; ended: EndedSessionNode[]; archived: SessionNode[] };
 type ProjectNode = { id: string; name: string; worktrees: WorktreeNode[] };
@@ -285,6 +286,7 @@ export function limitKind(agent: Pick<Agent, 'kind' | 'acp_provider'>): AgentKin
 function agentNode(agent: Agent): SessionNode {
   const ref = { Agent: agent.id };
   const node: SessionNode = { key: sessionKey(ref), id: agent.id, ref, name: agent.name, status: agent.status, unseen: agent.unseen, alive: agent.alive, kind: agent.kind, limitKind: limitKind(agent) };
+  if (agent.creation_source) node.creationSource = agent.creation_source;
   if (agent.status_changed_at > 0) node.changedAt = toMillis(agent.status_changed_at);
   if (agent.route_suggestion) node.suggestion = agent.route_suggestion;
   if (agent.provider_error) node.providerError = agent.provider_error;
@@ -293,7 +295,7 @@ function agentNode(agent: Agent): SessionNode {
 
 function terminalNode(terminal: Terminal): SessionNode {
   const ref = { Terminal: terminal.id };
-  return { key: sessionKey(ref), id: terminal.id, ref, name: terminal.name, status: terminal.alive ? 'shell' : 'closed', unseen: false, alive: terminal.alive };
+  return { key: sessionKey(ref), id: terminal.id, ref, name: terminal.name, status: terminal.alive ? 'shell' : 'closed', unseen: false, alive: terminal.alive, creationSource: 'manual' };
 }
 
 const isEnded = (agent: Pick<Agent, 'archived' | 'ended_at'>) => agent.ended_at > 0 && !agent.archived;

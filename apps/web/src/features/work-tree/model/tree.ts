@@ -62,6 +62,7 @@ export type ReviewVerdict = 'mine' | 'approved' | 'pending';
 export type Sources = {
   berth: boolean;
   workspaces: readonly WorkspaceNode[];
+  sessionWorkspaces?: readonly WorkspaceNode[];
   entities: Entities | undefined;
   external: readonly ExternalSession[];
   archivedExternal: readonly ExternalSession[];
@@ -454,7 +455,7 @@ export function tabCounts(sources: Sources): TabCounts {
 function liveSources(sources: Sources): Sources {
   return {
     ...sources,
-    workspaces: sources.workspaces.map((workspace) => ({
+    sessionWorkspaces: (sources.sessionWorkspaces ?? sources.workspaces).map((workspace) => ({
       ...workspace,
       projects: workspace.projects.map((project) => ({
         ...project,
@@ -488,7 +489,8 @@ export function buildTree(given: Sources, tab: TreeTab, query: string, liveOnly 
 
   const sessionNodes = (): WorkNode[] => {
     if (!sources.berth && !sources.external.length && !sources.archivedExternal.length) return [];
-    const workspaceNodes = sources.workspaces.flatMap((workspace): WorkNode[] => {
+    const workspaces = sources.sessionWorkspaces ?? sources.workspaces;
+    const workspaceNodes = workspaces.flatMap((workspace): WorkNode[] => {
       const children = pinnedFirst(workspace.projects, sources.entities?.projects).flatMap((project): WorkNode[] => {
         const grouping = workItemGroups('s|', project, links, placed, match, pruned, { workspace: workspace.id, pins: sources.workItemPins, parents: sources.workItemParents });
         const pinnedGroups = grouping.nodes.filter((node) => node.data?.group?.pinned);
@@ -500,7 +502,7 @@ export function buildTree(given: Sources, tab: TreeTab, query: string, liveOnly 
         return [{ id: `s|pr:${project.id}`, kind: 'project', label: project.name, icon: pin ? Pin : Folder, iconOpen: pin ? Pin : FolderOpen, children: worktrees, ...sessionsCount(rollup), countAlways: true, data: { projectId: project.id, rollup } }];
       });
       if (pruned && !children.length) return [];
-      if (sources.workspaces.length === 1) return children;
+      if (workspaces.length === 1) return children;
       const rollup = liveRollup(
         workspace.projects.flatMap(sessionsOf),
         workspace.projects.flatMap((project) => placed.ofProject.get(project.id) ?? []),
@@ -573,23 +575,23 @@ export type QuickItem = { key: string; node: WorkNode; crumbs: string[]; search:
 
 const CRUMB_KINDS = new Set(['workspace', 'project', 'worktree', 'work-item', 'orphans', 'repo', 'folder', 'folders']);
 const QUICK_KINDS = new Set(['session', 'external', 'mr', 'issue']);
-const ARCHIVED_KINDS = new Set(['archived', 'archived-external']);
+const SEARCH_ONLY_KINDS = new Set(['ended-session', 'archived', 'archived-external']);
 const QUICK_RANK: Readonly<Record<string, number>> = { session: 0, external: 1, mr: 2, issue: 3 };
 
 const quickAgent = (node: WorkNode): Pick<QuickItem, 'agent' | 'at'> => {
   const { session, external } = node.data ?? {};
-  if (session?.kind) return { agent: AGENT_KIND_LABEL[session.kind], at: session.changedAt ?? null };
+  if (session?.kind) return { agent: AGENT_KIND_LABEL[session.kind], at: node.data?.activityAt ?? session.changedAt ?? null };
   if (external) return { agent: null, at: external.updated_at > 0 ? external.updated_at : null };
   return { agent: null, at: null };
 };
 
-export function quickItems(nodes: readonly WorkNode[], withArchived = false): QuickItem[] {
+export function quickItems(nodes: readonly WorkNode[], searching = false, states?: ReadonlyMap<string, SessionState>): QuickItem[] {
   const out: QuickItem[] = [];
   const seen = new Set<string>();
   const walk = (list: readonly WorkNode[], crumbs: string[]) => {
     for (const node of list) {
       if (node.children) walk(node.children, CRUMB_KINDS.has(node.kind) ? [...crumbs, node.label] : crumbs);
-      else if (QUICK_KINDS.has(node.kind) || (withArchived && ARCHIVED_KINDS.has(node.kind))) {
+      else if (QUICK_KINDS.has(node.kind) || (searching && SEARCH_ONLY_KINDS.has(node.kind))) {
         const identity = node.data?.session?.key ?? (node.data?.external ? externalKey(node.data.external) : node.id);
         if (seen.has(identity)) continue;
         seen.add(identity);
@@ -598,7 +600,12 @@ export function quickItems(nodes: readonly WorkNode[], withArchived = false): Qu
         const branch = node.data?.external?.branch;
         const source = node.data?.item?.project ?? branch;
         const where = source && !walked.includes(source) ? [...walked, source] : walked;
-        out.push({ key: node.id, node, crumbs: where, search: `${where.join(' › ')} › ${node.label}${extra}`.toLowerCase(), ...quickAgent(node) });
+        const name = searching ? node.data?.session?.name : undefined;
+        const result = name && name !== node.label ? { ...node, label: name } : node;
+        const titles = result === node ? node.label : `${result.label} ${node.label}`;
+        const { agent, at } = quickAgent(node);
+        const activity = searching && (node.data?.session || node.data?.external) ? sessionActivity(node, states?.get(identity)) : 0;
+        out.push({ key: node.id, node: result, crumbs: where, search: `${where.join(' › ')} › ${titles}${extra}`.toLowerCase(), agent, at: activity || at });
       }
     }
   };

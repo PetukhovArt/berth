@@ -1,0 +1,28 @@
+.scopes {
+  flex: none;
+  padding: var(--vr-space-1) var(--vr-space-2);
+  border-bottom: 1px solid var(--vr-color-border);
+}
+
+.scopes :deep([role='radio']) {
+  border: 0;
+  font-size: var(--vr-font-size-xs);
+}
+
+.scopes :deep([aria-checked='true']) {
+  background: var(--vr-color-nav-active);
+  color: var(--vr-color-text);
+}
+
+.searching {
+  max-width: 45%;
+  color: var(--vr-color-text-muted);
+  font-size: var(--vr-font-size-xs);
+}
+
+.group {
+  padding: var(--vr-space-2) var(--vr-space-3) var(--vr-space-1);
+  color: var(--vr-color-text-subtle);
+  font-size: var(--vr-font-size-xs);
+  font-weight: 600;
+}

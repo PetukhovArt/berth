@@ -4,6 +4,7 @@ import { ArrowRight } from '../../../shared/ui/icons';
 import { VChipGroup } from '../../../shared/ui/kit';
 import { paletteOpen, palettePreviousFocus, readContext, resolvePaletteOpener } from '../../../shared/lib/commands/context';
 import { runAction } from '../../../shared/lib/commands/registry';
+import { chordJoiner, modifierGlyphs, primaryModifier } from '../../../shared/lib/platform';
 import { usePickerList } from '../../../shared/lib/usePickerList';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import PalettePanel from '../../../shared/ui/PalettePanel.vue';
@@ -17,6 +18,7 @@ import SearchResult from './SearchResult.vue';
 
 type PaletteItem = SearchRow | { id: string; kind: 'all' };
 
+const openSearchKey = `${modifierGlyphs[primaryModifier]}${chordJoiner}Enter`;
 const SESSION_LIMIT = 8;
 const GROUP_LIMIT = 5;
 const ALL: PaletteItem = { id: 'all', kind: 'all' };
@@ -25,7 +27,7 @@ const TESTIDS = { sessions: 'quick-switcher-item', mr: 'quick-switcher-item', ta
 
 const emit = defineEmits<{ close: [] }>();
 
-const { t, formatNumber } = useI18n();
+const { t } = useI18n();
 const input = useTemplateRef<{ focus: () => void }>('input');
 const list = useTemplateRef<HTMLElement>('list');
 const query = shallowRef('');
@@ -38,7 +40,7 @@ if (!paletteOpen.value && previousFocus) palettePreviousFocus.value = previousFo
 const search = useSearch({ query, scope, context, excludeActions: ['agents.quickOpen'], browse: true, limit: (kind: SearchKind) => (kind === 'sessions' ? SESSION_LIMIT : GROUP_LIMIT) });
 const { text, groups, rows, scopeOptions, scopeModel } = search;
 
-const showAll = computed(() => text.value.length > 0 && search.total.value > 0);
+const showAll = computed(() => text.value.length > 0 && rows.value.length > 0);
 const results = computed<readonly PaletteItem[]>(() => (showAll.value ? [...rows.value, ALL] : rows.value));
 const positions = computed(() => new Map(results.value.map((item, at) => [item.id, at])));
 
@@ -70,7 +72,7 @@ function clear() {
 function openAll() {
   const typed = text.value;
   close(false);
-  openSearch(typed);
+  openSearch(typed, scope.value);
 }
 
 function choose(item: PaletteItem | undefined, messageKey?: string) {
@@ -174,92 +176,68 @@ onBeforeUnmount(() => {
   <PalettePanel :label="t('search.title')" testid="quick-switcher" aria-modal="true" back-bar @close="close(true)" @keydown.capture="onPanelKey">
     <template #search>
       <UiInput
-          ref="input"
-          v-model="query"
-          class="query"
-          type="text"
-          autocomplete="off"
-          :placeholder="t('search.placeholder')"
-          :aria-label="t('search.query')"
-          data-testid="quick-switcher-input"
-          @keydown="onKey"
-        />
-    </template>
-      <div class="scopes">
-        <VChipGroup v-model="scopeModel" :options="scopeOptions" :label="t('search.scopeLabel')" test-id="quick-switcher-scope" />
-      </div>
-      <SearchNotes
-        :too-short="search.tooShort.value"
-        :open-channels-only="search.openChannelsOnly.value"
-        :searching="search.searching.value"
-        :progress="search.progress.value"
-        :error="search.messageError.value"
-        compact
-        @retry="search.retryMessages"
+        ref="input"
+        v-model="query"
+        class="query"
+        type="text"
+        autocomplete="off"
+        :placeholder="t('search.placeholder')"
+        :aria-label="t('search.query')"
+        data-testid="quick-switcher-input"
+        @keydown="onKey"
       />
-      <ul ref="list" v-auto-animate class="results vr-sheet-body" role="listbox">
-        <template v-for="group in groups" :key="group.kind">
-          <li class="group" role="presentation">
-            <span>{{ search.groupLabel(group) }}</span>
-            <span class="group-count">{{ formatNumber(group.total) }}</span>
-          </li>
-          <SearchResult
-            v-for="row in group.rows"
-            :key="row.id"
-            :testid="TESTIDS[row.kind]"
-            :row="row"
-            :query="text"
-            :current="positions.get(row.id) === index"
-            :blocked="search.blockedReason(row)"
-            :heading="row.kind === 'messages' ? search.hitTitle(row.conversation) : ''"
-            :folded="search.foldedInto(row)"
-            compact
-            @hover="index = positions.get(row.id) ?? 0"
-            @open="choose(row)"
-            @open-conversation="choose(search.foldedInto(row) ?? row, $event)"
-          />
-        </template>
-        <li v-if="search.nothing.value" class="none" role="presentation">
-          <p v-if="!text" class="hint" data-testid="quick-switcher-hint-empty">{{ t('search.hint') }}</p>
-          <SearchEmpty v-else :query="text" :can-widen="scope !== 'all'" @widen="scope = 'all'" @clear="clear" />
+      <span v-if="search.searching.value" class="searching vr-truncate" role="status" data-testid="search-searching">{{ t('search.searching') }}</span>
+    </template>
+    <VChipGroup class="scopes" v-model="scopeModel" :options="scopeOptions" :label="t('search.scopeLabel')" test-id="quick-switcher-scope" @click="($event as PointerEvent).pointerType === 'mouse' && input?.focus()" />
+    <SearchNotes
+      :too-short="search.tooShort.value"
+      :open-channels-only="search.openChannelsOnly.value"
+      :progress="search.progress.value"
+      :error="search.messageError.value"
+      compact
+      @retry="search.retryMessages"
+    />
+    <ul ref="list" v-auto-animate class="results vr-sheet-body" role="listbox" :aria-label="t('search.title')">
+      <template v-for="group in groups" :key="group.kind">
+        <li v-if="scope === 'all'" class="group" role="presentation">
+          {{ search.groupLabel(group) }}
         </li>
-        <li v-if="showAll" class="all" role="option" :aria-selected="positions.get(ALL.id) === index" :data-current="positions.get(ALL.id) === index" data-testid="quick-switcher-all" @pointermove="index = positions.get(ALL.id) ?? 0" @click="choose(ALL)">
-          <ArrowRight :size="14" class="all-icon" />
-          <span>{{ t('search.allResults', { count: formatNumber(search.total.value) }) }}</span>
-        </li>
-      </ul>
-    <template #footer><span data-testid="quick-switcher-hint">{{ t('files.switcher.hint') }}</span></template>
+        <SearchResult
+          v-for="row in group.rows"
+          :key="row.id"
+          :testid="TESTIDS[row.kind]"
+          :row="row"
+          :query="text"
+          :current="positions.get(row.id) === index"
+          :blocked="search.blockedReason(row)"
+          :heading="row.kind === 'messages' ? search.hitTitle(row.conversation) : ''"
+          :folded="search.foldedInto(row)"
+          compact
+          @hover="index = positions.get(row.id) ?? 0"
+          @open="choose(row)"
+          @open-conversation="choose(search.foldedInto(row) ?? row, $event)"
+        />
+      </template>
+      <li v-if="search.nothing.value" class="none" role="presentation">
+        <p v-if="!text" class="hint" data-testid="quick-switcher-hint-empty">{{ t('search.hint') }}</p>
+        <SearchEmpty v-else :query="text" :can-widen="scope !== 'all'" @widen="scope = 'all'" @clear="clear" />
+      </li>
+      <li v-if="showAll" class="all" role="option" :aria-selected="positions.get(ALL.id) === index" :data-current="positions.get(ALL.id) === index" data-testid="quick-switcher-all" @pointermove="index = positions.get(ALL.id) ?? 0" @click="choose(ALL)">
+        <ArrowRight :size="14" class="all-icon" />
+        <span>{{ t('search.allResults') }}</span>
+        <kbd class="vr-wide-only vr-key-hint" data-testid="quick-switcher-hint">{{ openSearchKey }}</kbd>
+      </li>
+    </ul>
   </PalettePanel>
 </template>
 
+<style scoped src="./search.css"></style>
 <style scoped>
-.scopes {
-  padding: var(--vr-space-2) var(--vr-space-3);
-  border-bottom: 1px solid var(--vr-color-border);
-}
-
 .results {
-  container: search-list / inline-size;
   --all-row: calc(var(--vr-size-row) + var(--vr-space-1));
   position: relative;
   padding-bottom: 0;
   scroll-padding-bottom: var(--all-row);
-}
-
-.group {
-  display: flex;
-  align-items: baseline;
-  gap: var(--vr-space-2);
-  padding: var(--vr-space-2) 10px var(--vr-space-1);
-  font-size: var(--vr-font-size-xs);
-  font-weight: 600;
-  color: var(--vr-color-text-subtle);
-  white-space: nowrap;
-}
-
-.group-count {
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
 }
 
 .all {
@@ -280,8 +258,20 @@ onBeforeUnmount(() => {
   border-radius: var(--vr-radius-md);
 }
 
-.all[data-current='true'] {
-  background-image: linear-gradient(var(--vr-color-nav-active), var(--vr-color-nav-active));
+.all[data-current='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--vr-color-nav-active);
+}
+
+.all kbd {
+  margin-inline-start: auto;
+  color: var(--vr-color-text-muted);
+  font-family: var(--vr-font-mono);
+  font-size: var(--vr-font-size-2xs);
 }
 
 .all-icon {
@@ -301,5 +291,4 @@ onBeforeUnmount(() => {
   font-size: var(--vr-font-size-xs);
   text-align: center;
 }
-
 </style>

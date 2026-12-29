@@ -15,7 +15,7 @@ export const search = {
   },
   channelsGroup: 'Loaded Hub channels',
   openChannelsOnly: 'Searches messages loaded in memory from Hub channels. Unloaded and local-only channels are not included.',
-  allResults: 'All results ({count})',
+  allResults: 'Open in Search',
   hint: 'Type to search sessions, merge requests, tasks, files, actions, loaded Hub channels and the text of Claude and Codex conversations.',
   minChars: 'Add a word of at least {count} characters to search conversation text.',
   searching: 'Searching conversations…',
@@ -30,7 +30,7 @@ export const search = {
   },
   matches: { one: '{count} match', other: '{count} matches' },
   otherConversations: 'Other conversations',
-  showAll: 'Show all {count}',
+  showAll: 'Show more',
   role: {
     user: 'You',
     assistant: 'Agent',
@@ -39,5 +39,4 @@ export const search = {
     archived: 'Restore this session to open it',
     gone: 'This session no longer exists',
   },
-  channelMessage: '# {channel} · {author}',
 } as const;
