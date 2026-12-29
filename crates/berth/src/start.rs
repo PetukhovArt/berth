@@ -32,6 +32,7 @@ pub(crate) fn parse_agent_kind(s: &str) -> Result<AgentKind, String> {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StartRequest {
+    pub creation_source: berth_core::SessionCreationSource,
     pub project: String,
     pub prompt: String,
     pub worktree: Option<String>,
@@ -367,6 +368,7 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
     let starting_prompt = Some(prompt.to_string());
     let request = if let Some(definition) = &req.definition {
         ClientRequest::CreateAgentFromDefinition {
+            creation_source: req.creation_source,
             req_id: AGENT_REQ,
             worktree: place.worktree.clone(),
             name,
@@ -376,6 +378,7 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
         }
     } else if req.backend == Some(Backend::Chat) {
         ClientRequest::CreateAcpAgent {
+            creation_source: req.creation_source,
             req_id: AGENT_REQ,
             worktree: place.worktree.clone(),
             name,
@@ -388,6 +391,7 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
         }
     } else {
         ClientRequest::CreateAgent {
+            creation_source: req.creation_source,
             req_id: AGENT_REQ,
             worktree: place.worktree.clone(),
             name,
@@ -400,7 +404,7 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
             backend: req.backend,
         }
     };
-    write_frame(&mut conn.stream, &request).await?;
+    berth_core::codec::write_request(&mut conn.stream, &request).await?;
     let created = match (
         await_created(&mut conn, AGENT_REQ).await,
         &place.created_branch,
@@ -549,6 +553,7 @@ mod tests {
 
     fn agent(id: &str, worktree: &str, name: &str) -> Agent {
         Agent {
+            creation_source: None,
             id: AgentId(id.into()),
             worktree_id: WorktreeId(worktree.into()),
             name: name.into(),

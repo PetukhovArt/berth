@@ -314,6 +314,7 @@ impl Run {
                 self.daemon.acp_launch(
                     id,
                     ChatLaunch {
+                        creation_source: None,
                         model,
                         effort,
                         prompt: None,

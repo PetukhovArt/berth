@@ -42,6 +42,7 @@ fn linked(store: &Store, project: &str, hub_project: &str) {
 
 fn spec(worktree: &str) -> CreateAgentSpec {
     CreateAgentSpec {
+        creation_source: None,
         worktree: WorktreeId(worktree.into()),
         name: "a".into(),
         kind: AgentKind::Claude,

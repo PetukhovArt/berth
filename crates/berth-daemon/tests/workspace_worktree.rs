@@ -47,6 +47,7 @@ fn repo(store: &Store, base: &Path, name: &str) -> Project {
 fn agent_in(store: &Store, worktree: &WorktreeId, id: &str) -> AgentId {
     store
         .insert_agent(&Agent {
+            creation_source: None,
             id: AgentId(id.into()),
             worktree_id: worktree.clone(),
             name: id.into(),

@@ -25,6 +25,7 @@ pub(crate) fn session_json(
     json!({
         "id": agent.id.as_str(),
         "name": agent.name,
+        "creation_source": agent.creation_source,
         "status": agent.status.as_str(),
         "attention": agent.attention().map(Attention::as_str),
         "alive": agent.alive,
@@ -450,6 +451,7 @@ mod tests {
 
     fn agent(id: &str, name: &str, status: AgentStatus, unseen: bool, archived: bool) -> Agent {
         Agent {
+            creation_source: Some(berth_core::SessionCreationSource::Manual),
             id: AgentId(id.into()),
             worktree_id: WorktreeId("wt".into()),
             name: name.into(),
@@ -554,6 +556,7 @@ mod tests {
             json!({
                 "id": "a1",
                 "name": "fix login",
+                "creation_source": "manual",
                 "status": "needs_feedback",
                 "attention": "needs_feedback",
                 "alive": true,

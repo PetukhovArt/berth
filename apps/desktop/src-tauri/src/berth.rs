@@ -1325,7 +1325,10 @@ async fn write_loop(
     inbox: UnboundedSender<Msg>,
 ) {
     while let Some(request) = requests.recv().await {
-        if write_frame(&mut writer, &request).await.is_err() {
+        if berth_core::codec::write_request(&mut writer, &request)
+            .await
+            .is_err()
+        {
             let _ = inbox.send(Msg::Link {
                 epoch,
                 event: LinkEvent::Down,

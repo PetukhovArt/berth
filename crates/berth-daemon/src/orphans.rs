@@ -356,6 +356,7 @@ fn scan_claude_transcripts(
             let name = title_of(&head, &tail, &session_id);
             let branch = head.branch.unwrap_or_default();
             found.push(OrphanedSession {
+                creation_source: None,
                 from_transcript: true,
                 session_id,
                 project_id: project.id.clone(),
@@ -699,6 +700,7 @@ mod tests {
 
     fn row(session_id: &str, name: &str, orphaned_at: i64) -> OrphanedSession {
         OrphanedSession {
+            creation_source: None,
             from_transcript: false,
             session_id: session_id.into(),
             project_id: berth_core::ProjectId("p".into()),

@@ -128,11 +128,18 @@ impl Daemon {
         } else {
             format!("{name} · {}", provider.name)
         };
-        self.open_chat_on(&destination.id, &name, target, &copied_session, history)
-            .map(EntityId::Agent)
-            .inspect_err(|_| {
-                let _ = fs::remove_file(copied);
-            })
+        self.open_chat_on(
+            &destination.id,
+            &name,
+            target,
+            &copied_session,
+            history,
+            Some(berth_core::SessionCreationSource::Manual),
+        )
+        .map(EntityId::Agent)
+        .inspect_err(|_| {
+            let _ = fs::remove_file(copied);
+        })
     }
 
     pub(crate) fn orphaned_history(&self, session: &str) -> Result<Vec<AcpItemAt>> {
@@ -155,11 +162,21 @@ impl Daemon {
         provider: &str,
         session: &str,
         history: Vec<AcpItemAt>,
+        creation_source: Option<berth_core::SessionCreationSource>,
     ) -> Result<AgentId> {
         let id = AgentId::generate();
         let result = (|| {
-            self.store
-                .insert_acp_agent(&id, worktree, name, provider, false, None)?;
+            self.store.insert_acp_agent(
+                &id,
+                worktree,
+                name,
+                provider,
+                false,
+                Some(crate::store::AgentOrigin {
+                    definition: None,
+                    creation_source,
+                }),
+            )?;
             self.store.set_agent_session_id(&id, Some(session))?;
             for mut row in history {
                 if let AcpItem::User {

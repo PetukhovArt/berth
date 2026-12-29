@@ -718,6 +718,14 @@ berth limits             # how much of each subscription limit window is used
 Each prints one JSON object on stdout. On success it holds `"ok": true`. On failure it is
 `{"ok": false, "error": "..."}` with exit code 1. Fields are only ever added, never renamed.
 
+Session rows in `berth sessions` include `creation_source`. New Session and a direct
+`berth start` set it to `manual`. An agent running `berth start` with its Berth agent
+ID, `berth spawn` and MCP starts set it to `agent`. Older sessions with no recorded
+source return `null`. Resuming a session preserves its source.
+
+When you enter a query, Quick Open and Search show manual sessions first, then
+agent-created and unclassified sessions. Each group is sorted by latest activity.
+
 `models` and `limits` are read-only and start no agent.
 
 `models` returns one row per enabled Claude Code, Codex, Grok and Antigravity, plus one per other

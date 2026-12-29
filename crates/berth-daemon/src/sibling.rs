@@ -68,6 +68,7 @@ impl Daemon {
             (None, None)
         };
         Ok(CreateAgentSpec {
+            creation_source: Some(berth_core::SessionCreationSource::Agent),
             worktree,
             name: sibling_name(&taken),
             kind,
@@ -146,6 +147,7 @@ impl Daemon {
         let worktree = target.unwrap_or_else(|| caller.worktree_id.clone());
         let name = sibling_name(&self.agent_names_in(&worktree)?);
         let launch = ChatLaunch {
+            creation_source: Some(berth_core::SessionCreationSource::Agent),
             prompt: Some(starting_prompt.to_string()),
             ..Default::default()
         };
@@ -243,6 +245,7 @@ mod tests {
 
     fn agent(id: &str, worktree: &str, kind: AgentKind, model: Option<&str>) -> Agent {
         Agent {
+            creation_source: None,
             id: AgentId(id.into()),
             worktree_id: WorktreeId(worktree.into()),
             name: id.into(),

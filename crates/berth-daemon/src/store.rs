@@ -14,6 +14,12 @@ use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+#[derive(Clone, Copy, Default)]
+pub struct AgentOrigin<'a> {
+    pub definition: Option<&'a str>,
+    pub creation_source: Option<berth_core::SessionCreationSource>,
+}
+
 const MIGRATIONS: &[&str] = &[
     // 1: initial schema
     "
@@ -796,6 +802,10 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE coordinators ADD COLUMN work TEXT;
     ALTER TABLE agent_placements ADD COLUMN prompts_observed INTEGER;
     ",
+    "
+    ALTER TABLE agents ADD COLUMN creation_source TEXT;
+    ALTER TABLE orphaned_sessions ADD COLUMN creation_source TEXT;
+    ",
 ];
 
 pub struct Store {
@@ -1373,8 +1383,8 @@ impl Store {
         definition: Option<&str>,
     ) -> Result<()> {
         self.conn.lock().unwrap().execute(
-            "INSERT INTO agents (id, worktree_id, name, status, archived, archived_at, kind, claude_session_id, sort_order, created_at, status_changed_at, model, effort, auto_title_pending, unseen, pr_url, backend, definition)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+            "INSERT INTO agents (id, worktree_id, name, status, archived, archived_at, kind, claude_session_id, sort_order, created_at, status_changed_at, model, effort, auto_title_pending, unseen, pr_url, backend, definition, creation_source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
             params![
                 a.id.as_str(),
                 a.worktree_id.as_str(),
@@ -1394,6 +1404,7 @@ impl Store {
                 pr_url,
                 a.backend.as_str(),
                 definition,
+                a.creation_source.map(berth_core::SessionCreationSource::as_str),
             ],
         )?;
         Ok(())
@@ -1419,13 +1430,14 @@ impl Store {
         name: &str,
         provider: &str,
         auto_title: bool,
-        definition: Option<&str>,
+        origin: Option<AgentOrigin<'_>>,
     ) -> Result<()> {
+        let origin = origin.unwrap_or_default();
         let kind = AgentKind::of_provider(provider);
         let now = now_ms();
         self.conn.lock().unwrap().execute(
-            "INSERT INTO agents (id, worktree_id, name, status, archived, archived_at, kind, sort_order, created_at, status_changed_at, auto_title_pending, unseen, acp_provider, backend, definition)
-             VALUES (?1, ?2, ?3, ?4, 0, 0, ?5, 0, ?6, ?6, ?7, 0, ?8, ?9, ?10)",
+            "INSERT INTO agents (id, worktree_id, name, status, archived, archived_at, kind, sort_order, created_at, status_changed_at, auto_title_pending, unseen, acp_provider, backend, definition, creation_source)
+             VALUES (?1, ?2, ?3, ?4, 0, 0, ?5, 0, ?6, ?6, ?7, 0, ?8, ?9, ?10, ?11)",
             params![
                 id.as_str(),
                 worktree.as_str(),
@@ -1436,7 +1448,8 @@ impl Store {
                 auto_title as i64,
                 provider,
                 Backend::Chat.as_str(),
-                definition,
+                origin.definition,
+                origin.creation_source.map(berth_core::SessionCreationSource::as_str),
             ],
         )?;
         Ok(())
@@ -1887,10 +1900,10 @@ impl Store {
             tx.execute(
                 "INSERT OR REPLACE INTO orphaned_sessions
                    (session_id, project_id, kind, name, branch, worktree_path,
-                    created_at, orphaned_at, resumed_at, acp_provider, backend)
+                    created_at, orphaned_at, resumed_at, acp_provider, backend, creation_source)
                  SELECT a.claude_session_id, w.project_id, a.kind, a.name, w.branch,
                         w.path, a.created_at, ?2, 0, a.acp_provider,
-                        COALESCE(a.backend, CASE a.kind WHEN 'acp' THEN 'chat' ELSE 'terminal' END)
+                        COALESCE(a.backend, CASE a.kind WHEN 'acp' THEN 'chat' ELSE 'terminal' END), a.creation_source
                  FROM agents a JOIN worktrees w ON w.id = a.worktree_id
                  WHERE a.id = ?1",
                 params![id, now_ms()],
@@ -2199,11 +2212,11 @@ const AGENT_COLUMNS: &str = "id, worktree_id, name, status, archived, kind, \
                              definition, \
                              COALESCE((SELECT task FROM agent_roles WHERE agent_id = agents.id), \
                                       (SELECT work_item FROM coordinators WHERE agent_id = agents.id)), \
-                             (SELECT stage FROM agent_roles WHERE agent_id = agents.id)";
+                             (SELECT stage FROM agent_roles WHERE agent_id = agents.id), creation_source";
 const TERMINAL_COLUMNS: &str = "id, worktree_id, name, sort_order, session_id";
 const ORPHAN_COLUMNS: &str =
     "session_id, project_id, kind, name, branch, worktree_path, created_at, orphaned_at, \
-     acp_provider, backend";
+     acp_provider, backend, creation_source";
 
 fn row_to_workspace(r: &rusqlite::Row) -> rusqlite::Result<Workspace> {
     Ok(Workspace {
@@ -2241,6 +2254,7 @@ fn row_to_agent(r: &rusqlite::Row) -> rusqlite::Result<Agent> {
     let column_kind = AgentKind::parse(&r.get::<_, String>(5)?).unwrap_or_default();
     let acp_provider: Option<String> = r.get(13)?;
     Ok(Agent {
+        creation_source: row_creation_source(r)?,
         id: AgentId(r.get(0)?),
         worktree_id: WorktreeId(r.get(1)?),
         name: r.get(2)?,
@@ -2284,11 +2298,20 @@ fn row_to_terminal(r: &rusqlite::Row) -> rusqlite::Result<TerminalTab> {
 /// `transcript_bytes` is not a column: whether the agent CLI still holds
 /// the conversation is disk state, filled in by the orphan scan after the
 /// read, the way the registry fills in an Agent's `alive`.
+fn row_creation_source(
+    r: &rusqlite::Row,
+) -> rusqlite::Result<Option<berth_core::SessionCreationSource>> {
+    Ok(r.get::<_, Option<String>>("creation_source")?
+        .as_deref()
+        .and_then(berth_core::SessionCreationSource::parse))
+}
+
 fn row_to_orphan(r: &rusqlite::Row) -> rusqlite::Result<OrphanedSession> {
     let column_kind = AgentKind::parse(&r.get::<_, String>(2)?).unwrap_or_default();
     let acp_provider: Option<String> = r.get(8)?;
     let backend: Option<String> = r.get(9)?;
     Ok(OrphanedSession {
+        creation_source: row_creation_source(r)?,
         session_id: r.get(0)?,
         project_id: ProjectId(r.get(1)?),
         kind: column_kind.of_chat_row(acp_provider.as_deref()),
@@ -2331,6 +2354,7 @@ mod tests {
         };
         store.insert_worktree(&worktree).unwrap();
         let agent = Agent {
+            creation_source: Some(berth_core::SessionCreationSource::Agent),
             id: AgentId::generate(),
             worktree_id: worktree.id.clone(),
             name: "agent-1".into(),
@@ -2367,6 +2391,7 @@ mod tests {
             )
             .unwrap();
         let codex_agent = Agent {
+            creation_source: None,
             id: AgentId::generate(),
             worktree_id: worktree.id.clone(),
             name: "agent-2".into(),
@@ -2395,6 +2420,7 @@ mod tests {
         };
         store.insert_agent(&codex_agent).unwrap();
         let cursor_agent = Agent {
+            creation_source: None,
             id: AgentId::generate(),
             worktree_id: worktree.id.clone(),
             name: "agent-3".into(),
@@ -2437,6 +2463,8 @@ mod tests {
             Some("personal/reviewer@abc123")
         );
         assert_eq!(agents[1].definition, None);
+        assert_eq!(agents[0].creation_source, agent.creation_source);
+        assert_eq!(agents[1].creation_source, None);
         assert_eq!(
             store.agent_pr_url(&agents[0].id).unwrap().as_deref(),
             Some(pr_url)
@@ -3062,6 +3090,7 @@ mod tests {
         };
         store.insert_worktree(&wt).unwrap();
         let agent = |id: &str| Agent {
+            creation_source: None,
             id: AgentId(id.into()),
             worktree_id: wt.id.clone(),
             name: "agent-1".into(),
@@ -3219,6 +3248,7 @@ mod tests {
         ] {
             store
                 .insert_agent(&Agent {
+                    creation_source: None,
                     id: AgentId(format!("agent-{name}")),
                     worktree_id: wt.id.clone(),
                     name: name.into(),
@@ -3296,6 +3326,7 @@ mod tests {
         store.insert_worktree(&worktree).unwrap();
         let seed = |name: &str, status: AgentStatus| {
             let agent = Agent {
+                creation_source: None,
                 id: AgentId::generate(),
                 worktree_id: worktree.id.clone(),
                 name: name.into(),
@@ -3432,6 +3463,7 @@ mod tests {
         };
         store.insert_worktree(&worktree).unwrap();
         let agent = Agent {
+            creation_source: None,
             id: AgentId::generate(),
             worktree_id: worktree.id.clone(),
             name: "hook-status".into(),
@@ -3542,10 +3574,21 @@ mod tests {
         let store = Store::open(&path).unwrap();
         let old = store.get_orphaned_session("old").unwrap().unwrap();
         assert_eq!((old.acp_provider, old.backend), (None, None));
+        assert_eq!(old.creation_source, None);
 
         let (agent, worktree) = (AgentId("a1".into()), WorktreeId("w1".into()));
         store
-            .insert_acp_agent(&agent, &worktree, "chat", PROFILE, false, None)
+            .insert_acp_agent(
+                &agent,
+                &worktree,
+                "chat",
+                PROFILE,
+                false,
+                Some(AgentOrigin {
+                    definition: None,
+                    creation_source: Some(berth_core::SessionCreationSource::Manual),
+                }),
+            )
             .unwrap();
         store.set_agent_session_id(&agent, Some("new")).unwrap();
         store.put_acp_item(&agent, 1, "\"first\"", 10).unwrap();
@@ -3557,6 +3600,10 @@ mod tests {
         let new = store.get_orphaned_session("new").unwrap().unwrap();
         assert_eq!(new.acp_provider.as_deref(), Some(PROFILE));
         assert_eq!(new.backend, Some(Backend::Chat));
+        assert_eq!(
+            new.creation_source,
+            Some(berth_core::SessionCreationSource::Manual)
+        );
         assert_eq!(
             store.orphaned_acp_items("new").unwrap(),
             [(1, "\"first\"".to_string()), (2, "\"second\"".to_string())]

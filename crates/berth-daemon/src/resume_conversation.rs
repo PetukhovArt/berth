@@ -128,11 +128,11 @@ impl Daemon {
         record: Option<&OrphanedSession>,
     ) -> Result<EntityId> {
         let (provider, backend) = crate::orphans::origin(record, kind, session_id);
-        let notice = record.and_then(|o| crate::orphans::resume_notice(o, worktree));
+        let creation_source = record.and_then(|o| o.creation_source);
         let id = match backend {
             Backend::Chat => {
                 let provider = provider.unwrap_or_else(|| kind.as_str().into());
-                self.resume_in_chat(worktree, live, &provider, session_id, &name, notice)?
+                self.resume_in_chat(worktree, live, &provider, session_id, &name, record)?
             }
             Backend::Terminal => {
                 let transcripts = agent::transcripts(kind);
@@ -149,8 +149,17 @@ impl Daemon {
                         tracing::warn!(error = %e, "transcript carry failed");
                     }
                 }
-                let notice = notice.filter(|_| transcripts);
-                self.spawn_resumed(worktree, kind, session_id, name, notice.as_deref())?
+                let notice = record
+                    .filter(|_| transcripts)
+                    .and_then(|o| crate::orphans::resume_notice(o, worktree));
+                self.spawn_resumed(
+                    worktree,
+                    kind,
+                    session_id,
+                    name,
+                    notice.as_deref(),
+                    creation_source,
+                )?
             }
         };
         if record.is_some() {
@@ -169,7 +178,7 @@ impl Daemon {
         provider: &str,
         session_id: &str,
         name: &str,
-        notice: Option<String>,
+        record: Option<&OrphanedSession>,
     ) -> Result<AgentId> {
         let config = crate::config::Config::load().providers;
         if providers::resolve(&config, provider).is_none() {
@@ -200,7 +209,15 @@ impl Daemon {
                 history = profile_copy::legacy_history(&transcript);
             }
         }
-        let id = self.open_chat_on(&worktree.id, name, provider, session_id, history)?;
+        let id = self.open_chat_on(
+            &worktree.id,
+            name,
+            provider,
+            session_id,
+            history,
+            record.and_then(|o| o.creation_source),
+        )?;
+        let notice = record.and_then(|o| crate::orphans::resume_notice(o, worktree));
         if let Some(notice) = notice {
             let (daemon, id) = (self.clone(), id.clone());
             tokio::spawn(async move {
@@ -334,12 +351,14 @@ impl Daemon {
         session_id: &str,
         name: String,
         notice: Option<&str>,
+        creation_source: Option<berth_core::SessionCreationSource>,
     ) -> Result<AgentId> {
         let _gate = ONE_CLI_PER_TRANSCRIPT
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         self.refuse_if_an_agent_runs(session_id)?;
         let agent = Agent {
+            creation_source,
             id: AgentId::generate(),
             worktree_id: worktree.id.clone(),
             name,

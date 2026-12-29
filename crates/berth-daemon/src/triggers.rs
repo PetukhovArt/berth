@@ -216,6 +216,7 @@ impl Daemon {
                     .map(|a| a.name.clone())
                     .collect::<Vec<_>>();
                 self.create_agent_by_default(CreateAgentSpec {
+                    creation_source: Some(berth_core::SessionCreationSource::Agent),
                     worktree: worktree.clone(),
                     name: crate::sibling::sibling_name(&taken),
                     kind: *kind,

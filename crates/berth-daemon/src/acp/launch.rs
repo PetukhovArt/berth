@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 #[derive(Default)]
 pub struct ChatLaunch {
+    pub creation_source: Option<berth_core::SessionCreationSource>,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub prompt: Option<String>,

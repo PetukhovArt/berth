@@ -106,6 +106,31 @@ pub struct Worktree {
     pub sort_order: i64,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionCreationSource {
+    #[default]
+    Manual,
+    Agent,
+}
+
+impl SessionCreationSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Manual => "manual",
+            Self::Agent => "agent",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "manual" => Some(Self::Manual),
+            "agent" => Some(Self::Agent),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Agent {
     pub id: AgentId,
@@ -168,6 +193,8 @@ pub struct Agent {
     /// The role run's stage (plan, build, review, ...).
     #[serde(default)]
     pub stage: Option<String>,
+    #[serde(default)]
+    pub creation_source: Option<SessionCreationSource>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -290,4 +317,6 @@ pub struct OrphanedSession {
     pub acp_provider: Option<String>,
     #[serde(default)]
     pub backend: Option<Backend>,
+    #[serde(default)]
+    pub creation_source: Option<SessionCreationSource>,
 }

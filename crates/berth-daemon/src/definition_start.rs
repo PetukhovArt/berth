@@ -16,6 +16,7 @@ use crate::shared_setup::{hold_checkouts, StartSetup};
 use crate::store::Store;
 
 pub(crate) struct FromDefinition {
+    pub creation_source: Option<berth_core::SessionCreationSource>,
     pub worktree: WorktreeId,
     pub name: String,
     pub definition: String,
@@ -314,6 +315,7 @@ impl Daemon {
         let created = match launch {
             Launch::Chat(provider) => {
                 let launch = ChatLaunch {
+                    creation_source: request.creation_source,
                     model: definition.model.clone(),
                     effort: definition.effort.clone(),
                     prompt,
@@ -332,6 +334,7 @@ impl Daemon {
             }
             Launch::Native(kind) => {
                 self.create_agent_by_default(CreateAgentSpec {
+                    creation_source: request.creation_source,
                     worktree: request.worktree,
                     name: request.name,
                     kind,
@@ -493,7 +496,10 @@ mod tests {
                 "a1",
                 "claude",
                 false,
-                Some(&resolved.id),
+                Some(crate::store::AgentOrigin {
+                    definition: Some(&resolved.id),
+                    creation_source: Some(berth_core::SessionCreationSource::Manual),
+                }),
             )
             .unwrap();
         let stored: String = daemon

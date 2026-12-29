@@ -146,6 +146,7 @@ impl Store {
                 on,
                 needs: Vec::new(),
                 work: MachineWork::StartAgent {
+                    creation_source: Some(berth_core::SessionCreationSource::Agent),
                     project,
                     branch: ask
                         .branch

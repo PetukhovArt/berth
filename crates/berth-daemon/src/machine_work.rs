@@ -461,6 +461,7 @@ impl Daemon {
         work: &MachineWork,
     ) -> Result<Started> {
         let MachineWork::StartAgent {
+            creation_source,
             project,
             branch,
             base,
@@ -579,6 +580,7 @@ impl Daemon {
                 base: base.as_deref(),
             };
             let launch = ChatLaunch {
+                creation_source: *creation_source,
                 model: effective_model.clone(),
                 effort: effective_effort.clone(),
                 prompt: Some(prompt.clone()),
@@ -619,6 +621,7 @@ impl Daemon {
         let start = async {
             if let Some(profile) = profile {
                 let launch = ChatLaunch {
+                    creation_source: *creation_source,
                     model: effective_model,
                     effort: effective_effort,
                     prompt: Some(prompt.clone()),
@@ -631,6 +634,7 @@ impl Daemon {
                     .await;
             }
             self.create_agent_by_default(CreateAgentSpec {
+                creation_source: *creation_source,
                 worktree: worktree.clone(),
                 name: name.clone(),
                 kind,
@@ -998,6 +1002,7 @@ mod tests {
                 on: PlaceTarget::Machine("box".into()),
                 needs: vec![],
                 work: MachineWork::StartAgent {
+                    creation_source: None,
                     project: project.clone(),
                     branch: Some("fix-login".into()),
                     base: None,

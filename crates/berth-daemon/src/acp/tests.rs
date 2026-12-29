@@ -1297,6 +1297,7 @@ async fn session_info_update_only_renames_when_auto_title_pending() {
         })
         .unwrap();
     let make_agent = |id: &str, name: &str| Agent {
+        creation_source: None,
         id: AgentId(id.into()),
         worktree_id: WorktreeId("w1".into()),
         name: name.into(),

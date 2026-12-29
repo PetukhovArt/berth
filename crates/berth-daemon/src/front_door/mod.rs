@@ -516,6 +516,7 @@ impl Door<'_> {
                 let made = self
                     .daemon
                     .create_agent(CreateAgentSpec {
+                        creation_source: Some(berth_core::SessionCreationSource::Agent),
                         worktree,
                         name: FOREMAN_NAME.to_owned(),
                         kind: AgentKind::default(),

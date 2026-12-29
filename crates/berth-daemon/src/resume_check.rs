@@ -69,6 +69,7 @@ mod tests {
 
     fn agent(id: &str) -> Agent {
         Agent {
+            creation_source: None,
             id: AgentId(id.into()),
             worktree_id: WorktreeId("w".into()),
             name: "codex".into(),

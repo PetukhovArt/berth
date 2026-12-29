@@ -154,6 +154,7 @@ fn machine(id: &str, name: &str, labels: &[&str], accepts: &[&str]) -> MachineRe
 
 fn start(isolation: Isolation) -> MachineWork {
     MachineWork::StartAgent {
+        creation_source: None,
         project: WorkProject {
             id: "p-berth".into(),
             remote: "github.com/acme/berth".into(),

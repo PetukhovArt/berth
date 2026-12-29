@@ -1372,6 +1372,11 @@ fn main() -> Result<()> {
                 None
             };
             let req = start::StartRequest {
+                creation_source: if crate::channel::own_agent().is_some() {
+                    berth_core::SessionCreationSource::Agent
+                } else {
+                    berth_core::SessionCreationSource::Manual
+                },
                 project,
                 prompt: prompt.join(" "),
                 worktree,

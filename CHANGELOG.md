@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a creation source to new sessions and to the JSON output of `berth sessions`.
 - Changed desktop chats to leave the changed file list in Changes when that panel is available.
 - Changed Memory to omit provider quota windows.
 - Changed Quick Open and Search to use compact rows and keep the selected category when opening the full results.

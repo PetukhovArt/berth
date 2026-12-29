@@ -168,6 +168,7 @@ async fn create_worktree(stream: &mut Stream, project: &ProjectId, branch: &str)
 
 async fn start_chat_and_await_its_session_id(stream: &mut Stream, worktree: &WorktreeId) -> String {
     let request = ClientRequest::CreateAcpAgent {
+        creation_source: berth_core::SessionCreationSource::Manual,
         req_id: 1,
         worktree: worktree.clone(),
         name: "lanterns".into(),
@@ -308,6 +309,10 @@ async fn an_orphaned_profile_chat_resumes_in_its_profile() {
         panic!("not an agent");
     };
     assert_back_in_profile(back.as_str(), &other, &transcripts, &recorded).await;
+    assert_eq!(
+        agent_of(EntityId::Agent(back)).await.creation_source,
+        Some(berth_core::SessionCreationSource::Manual)
+    );
 
     let copy = ClientRequest::CopyClaudeConversation {
         req_id: 1,

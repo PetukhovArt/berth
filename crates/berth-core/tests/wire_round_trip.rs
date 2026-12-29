@@ -37,6 +37,46 @@ fn agent() -> AgentId {
     AgentId("agent-1".into())
 }
 
+#[tokio::test]
+async fn compact_agent_before_creation_source_keeps_its_id_and_stage() {
+    let legacy = serde_json::json!([
+        agent(),
+        "w1",
+        "review",
+        berth_core::AgentStatus::Fresh,
+        false,
+        0,
+        0,
+        false,
+        0,
+        berth_core::AgentKind::Claude,
+        Backend::Chat,
+        null,
+        null,
+        null,
+        0,
+        true,
+        null,
+        null,
+        "claude",
+        null,
+        null,
+        null,
+        null,
+        "T-1",
+        "review"
+    ]);
+    let mut wire = Vec::new();
+    write_frame(&mut wire, &legacy).await.unwrap();
+    let row = read_frame::<berth_core::Agent, _>(&mut wire.as_slice())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.id, agent());
+    assert_eq!(row.stage.as_deref(), Some("review"));
+    assert_eq!(row.creation_source, None);
+}
+
 fn choice(full: bool) -> Choice {
     Choice {
         value: "v".into(),
@@ -363,6 +403,7 @@ async fn hub_store_requests_round_trip() {
     }
     for prompt in [None, Some("fix the build".to_string())] {
         assert_round_trips_by_debug_form(ClientRequest::CreateAgentFromDefinition {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 1,
             worktree: WorktreeId("w-1".into()),
             name: "fixer-1".into(),
@@ -575,6 +616,7 @@ async fn client_requests_for_chats_round_trip_full_and_minimal() {
     .await;
     for backend in [None, Some(Backend::Chat), Some(Backend::Terminal)] {
         assert_round_trips_by_debug_form(ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 1,
             worktree: WorktreeId("wt-1".into()),
             name: "a".into(),

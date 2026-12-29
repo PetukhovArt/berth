@@ -221,6 +221,8 @@ pub enum ClientRequest {
         access: Option<String>,
         #[serde(default)]
         backend: Option<Backend>,
+        #[serde(default)]
+        creation_source: crate::SessionCreationSource,
     },
     /// Fire-and-forget: pre-spawn an agent CLI for this (worktree, kind) so
     /// the next CreateAgent adopts an already-booted session.
@@ -597,6 +599,8 @@ pub enum ClientRequest {
         starting_prompt: Option<String>,
         #[serde(default)]
         access: Option<String>,
+        #[serde(default)]
+        creation_source: crate::SessionCreationSource,
     },
 
     AcpPrompt {
@@ -926,6 +930,8 @@ pub enum ClientRequest {
         definition: String,
         prompt: Option<String>,
         auto_title: bool,
+        #[serde(default)]
+        creation_source: crate::SessionCreationSource,
     },
 
     GetModelAccess {

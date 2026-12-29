@@ -365,6 +365,7 @@ async fn full_crud_attach_and_restart_persistence() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 3,
             worktree: main_worktree.id.clone(),
             name: "agent-1".into(),
@@ -660,6 +661,7 @@ async fn hook_post_from_agent_pty_drives_status() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 2,
             worktree: worktree.id.clone(),
             name: "hooked".into(),
@@ -984,6 +986,7 @@ async fn hook_cwd_rehomes_agent_to_other_worktree() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 3,
             worktree: main_worktree.id.clone(),
             name: "mover".into(),
@@ -1137,6 +1140,7 @@ async fn move_agent_respawns_live_session_in_target_worktree() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 3,
             worktree: main_worktree.id.clone(),
             name: "mover".into(),
@@ -1310,6 +1314,7 @@ async fn codex_hooks_install_and_drive_status() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 2,
             worktree: worktree.id.clone(),
             name: "codexed".into(),
@@ -1888,6 +1893,7 @@ async fn prewarmed_session_is_adopted_by_create_agent() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 2,
             worktree: worktree.id.clone(),
             name: "warm-agent".into(),
@@ -2012,6 +2018,7 @@ async fn dead_prewarm_falls_back_to_cold_spawn() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 2,
             worktree: worktree.id.clone(),
             name: "fallback-agent".into(),
@@ -2065,6 +2072,7 @@ async fn create_agent_refuses_when_the_cli_is_not_installed() {
         write_frame(
             &mut c,
             &ClientRequest::CreateAgent {
+                creation_source: berth_core::SessionCreationSource::Manual,
                 req_id,
                 worktree: worktree.id.clone(),
                 name: format!("agent-{req_id}"),
@@ -2151,6 +2159,7 @@ async fn create_agent_succeeds_when_the_cli_is_on_the_login_shell_path() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 7,
             worktree: worktree.id.clone(),
             name: "real-agent".into(),
@@ -2222,6 +2231,7 @@ async fn create_agent_get_id(
     write_frame(
         c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id,
             worktree: worktree.clone(),
             name: name.into(),
@@ -2390,6 +2400,7 @@ async fn archive_sigkills_an_agent_that_ignores_sighup() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 2,
             worktree: worktree.id.clone(),
             name: "stubborn".into(),
@@ -2507,6 +2518,7 @@ async fn one_warm_spare_per_daemon_and_the_create_on_its_target_adopts_it() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 2,
             worktree: worktree.id.clone(),
             name: "warm-codex".into(),
@@ -2557,6 +2569,7 @@ async fn idle_sessions_reap_unwatched_but_spare_busy_and_attached() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 2,
             worktree: worktree.id.clone(),
             name: "idler".into(),
@@ -2800,6 +2813,7 @@ async fn auto_title_instruction_and_rename_flow() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 2,
             worktree: worktree.id.clone(),
             name: "agent-1".into(),
@@ -2916,6 +2930,7 @@ async fn create_agent_paid_by(
     write_frame(
         c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id,
             worktree: worktree.clone(),
             name: format!("paid-{req_id}"),
@@ -3048,6 +3063,7 @@ async fn berth_worktree_cli_relocates_the_session_when_the_turn_ends() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 2,
             worktree: main_worktree.id.clone(),
             name: "agent-1".into(),
@@ -3434,6 +3450,7 @@ async fn berth_spawn_cli_starts_a_sibling_session_in_the_same_worktree() {
     write_frame(
         &mut c,
         &ClientRequest::CreateAgent {
+            creation_source: berth_core::SessionCreationSource::Manual,
             req_id: 2,
             worktree: main_worktree.id.clone(),
             name: "agent-1".into(),

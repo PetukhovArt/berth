@@ -31,6 +31,7 @@ fn agent(store: &Store, id: &str, name: &str) -> AgentId {
     store.insert_worktree(&worktree).unwrap();
     store
         .insert_agent(&Agent {
+            creation_source: None,
             id: AgentId(id.into()),
             worktree_id: worktree.id.clone(),
             name: id.into(),

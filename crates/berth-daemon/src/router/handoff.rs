@@ -231,6 +231,7 @@ mod tests {
 
     fn agent() -> Agent {
         Agent {
+            creation_source: None,
             id: AgentId("a".into()),
             worktree_id: WorktreeId("w".into()),
             name: "fix \"login\"".into(),

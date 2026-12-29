@@ -73,7 +73,10 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
         let mut w = BufWriter::new(write_half);
         while let Some(ev) = out_rx.recv().await {
             let encoded = match ev {
-                ServerEvent::AcpQueueCleared { .. } => encode_named_frame(&ev),
+                ServerEvent::Snapshot { .. }
+                | ServerEvent::EntityUpserted { .. }
+                | ServerEvent::OrphanedSessions { .. }
+                | ServerEvent::AcpQueueCleared { .. } => encode_named_frame(&ev),
                 _ => encode_frame(&ev),
             };
             let frame = match encoded {
@@ -831,6 +834,7 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                     });
                 }
                 ClientRequest::CreateAgentFromDefinition {
+                    creation_source,
                     req_id,
                     worktree,
                     name,
@@ -842,6 +846,7 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {
                         let request = crate::definition_start::FromDefinition {
+                            creation_source: Some(creation_source),
                             worktree,
                             name,
                             definition,
@@ -1157,6 +1162,7 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                     });
                 }
                 ClientRequest::CreateAcpAgent {
+                    creation_source,
                     req_id,
                     worktree,
                     name,
@@ -1168,6 +1174,7 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                     access,
                 } => {
                     let launch = ChatLaunch {
+                        creation_source: Some(creation_source),
                         model,
                         effort,
                         prompt: starting_prompt,
@@ -1693,6 +1700,7 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                     });
                 }
                 ClientRequest::CreateAgent {
+                    creation_source,
                     req_id,
                     worktree,
                     name,
@@ -1712,6 +1720,7 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                         let result = daemon
                             .create_agent_with_backend(
                                 CreateAgentSpec {
+                                    creation_source: Some(creation_source),
                                     worktree: worktree.clone(),
                                     name,
                                     kind,

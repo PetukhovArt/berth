@@ -314,7 +314,10 @@ impl Daemon {
                 name,
                 provider,
                 auto_title,
-                launch.definition.as_deref(),
+                Some(crate::store::AgentOrigin {
+                    definition: launch.definition.as_deref(),
+                    creation_source: launch.creation_source,
+                }),
                 launch.role.as_ref(),
                 host,
             )
@@ -344,7 +347,7 @@ impl Daemon {
         name: String,
         provider: AcpProvider,
         auto_title: bool,
-        definition: Option<&str>,
+        origin: Option<crate::store::AgentOrigin<'_>>,
         role: Option<&crate::role_run::RoleLaunch>,
         host: Arc<dyn Host>,
     ) -> Result<EntityId> {
@@ -356,14 +359,8 @@ impl Daemon {
             "" => provider.name.clone(),
             trimmed => trimmed.to_string(),
         };
-        self.store.insert_acp_agent(
-            &id,
-            &worktree_id,
-            &name,
-            &provider.id,
-            auto_title,
-            definition,
-        )?;
+        self.store
+            .insert_acp_agent(&id, &worktree_id, &name, &provider.id, auto_title, origin)?;
         if let Some(role) = role {
             if let Some(terminal) =
                 crate::agent::terminal(berth_core::AgentKind::of_provider(&provider.id))

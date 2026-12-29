@@ -11,6 +11,8 @@ use crate::store::Store;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct PlaceAsk {
+    #[serde(default)]
+    pub(crate) creation_source: berth_core::SessionCreationSource,
     pub(crate) project: String,
     #[serde(default)]
     pub(crate) branch: Option<String>,
@@ -115,6 +117,7 @@ pub(crate) async fn place_in(daemon: &Daemon, hubs: &RuleHubs, ask: PlaceAsk) ->
             .map(|provider| format!("sandbox:{provider}"))
             .collect(),
         work: MachineWork::StartAgent {
+            creation_source: Some(ask.creation_source),
             project: WorkProject {
                 id: hub_project_id,
                 remote,

@@ -584,6 +584,7 @@ mod tests {
             })
             .unwrap();
         let agent = |id: &str| Agent {
+            creation_source: None,
             id: AgentId(id.into()),
             worktree_id: WorktreeId("w1".into()),
             name: "agent-1".into(),

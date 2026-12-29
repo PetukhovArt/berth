@@ -281,6 +281,7 @@ impl Daemon {
         let made = self
             .create_agent_allowing(
                 CreateAgentSpec {
+                    creation_source: Some(berth_core::SessionCreationSource::Agent),
                     worktree,
                     name: crate::machine_work::short_key(key).to_owned(),
                     kind: target.kind,

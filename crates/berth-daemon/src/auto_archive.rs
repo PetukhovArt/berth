@@ -67,6 +67,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let agent = |id: &str, ended_at: i64, archived: bool| Agent {
+            creation_source: None,
             id: AgentId(id.into()),
             ended_at,
             archived,

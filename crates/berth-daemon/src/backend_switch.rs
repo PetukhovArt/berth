@@ -124,6 +124,7 @@ impl Daemon {
             LaunchTarget::Terminal => self.create_agent(spec).await,
             LaunchTarget::Chat(provider) => {
                 let launch = ChatLaunch {
+                    creation_source: spec.creation_source,
                     model: spec.model,
                     effort: spec.effort,
                     prompt: spec.starting_prompt,

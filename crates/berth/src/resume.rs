@@ -365,6 +365,7 @@ mod tests {
 
     fn agent(id: &str, name: &str, alive: bool, archived: bool, ended_at: i64) -> Agent {
         Agent {
+            creation_source: None,
             id: AgentId(id.into()),
             worktree_id: WorktreeId("wt".into()),
             name: name.into(),

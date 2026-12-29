@@ -36,6 +36,7 @@ use tokio::sync::broadcast;
 const CLI_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(crate) struct CreateAgentSpec {
+    pub creation_source: Option<berth_core::SessionCreationSource>,
     pub worktree: WorktreeId,
     pub name: String,
     pub kind: AgentKind,
@@ -1015,6 +1016,7 @@ impl Daemon {
         allow: &[&str],
     ) -> Result<EntityId> {
         let CreateAgentSpec {
+            creation_source,
             worktree: worktree_id,
             name,
             kind,
@@ -1078,6 +1080,7 @@ impl Daemon {
             bail!(cli_missing_message(kind));
         }
         let agent = Agent {
+            creation_source,
             id: adopted
                 .as_ref()
                 .map(|e| e.agent_id.clone())
@@ -2307,6 +2310,7 @@ pub(crate) mod tests {
     async fn starting_prompt_is_validated() {
         let daemon = test_daemon();
         let spec = |kind: AgentKind, starting: Option<&str>| CreateAgentSpec {
+            creation_source: None,
             worktree: WorktreeId("unused".into()),
             name: "preset".into(),
             kind,
@@ -2393,6 +2397,7 @@ pub(crate) mod tests {
         daemon
             .store
             .insert_agent(&Agent {
+                creation_source: None,
                 id: AgentId(id.into()),
                 worktree_id: WorktreeId(worktree.into()),
                 name: id.into(),
@@ -2777,6 +2782,7 @@ pub(crate) mod tests {
             .store
             .insert_agent_with_auto_title(
                 &Agent {
+                    creation_source: None,
                     id: AgentId(id.into()),
                     worktree_id: WorktreeId(worktree.into()),
                     name: format!("{id}-default"),

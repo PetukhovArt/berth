@@ -328,6 +328,7 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
                 }),
             };
             backend.start(&StartRequest {
+                creation_source: berth_core::SessionCreationSource::Agent,
                 project,
                 prompt,
                 worktree: text("worktree"),
@@ -614,6 +615,7 @@ mod tests {
         assert_eq!(
             *stub.started.borrow(),
             [StartRequest {
+                creation_source: berth_core::SessionCreationSource::Agent,
                 project: "demo-b".into(),
                 prompt: "list the files".into(),
                 worktree: Some("try-83".into()),

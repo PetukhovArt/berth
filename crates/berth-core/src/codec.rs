@@ -52,6 +52,21 @@ pub fn encode_named_frame(msg: &impl Serialize) -> io::Result<EncodedFrame> {
     frame(rmp_serde::to_vec_named(msg).map_err(invalid_data)?)
 }
 
+pub async fn write_request<W: AsyncWrite + Unpin>(
+    w: &mut W,
+    request: &crate::ClientRequest,
+) -> io::Result<()> {
+    use crate::ClientRequest;
+    match request {
+        ClientRequest::CreateAgent { .. }
+        | ClientRequest::CreateAcpAgent { .. }
+        | ClientRequest::CreateAgentFromDefinition { .. } => {
+            encode_named_frame(request)?.write_to(w).await
+        }
+        _ => write_frame(w, request).await,
+    }
+}
+
 fn frame(payload: Vec<u8>) -> io::Result<EncodedFrame> {
     let len = u32::try_from(payload.len()).map_err(invalid_data)?;
     check_len(len)?;

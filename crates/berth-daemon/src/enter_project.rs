@@ -324,6 +324,7 @@ mod tests {
         daemon
             .store
             .insert_agent(&Agent {
+                creation_source: None,
                 id: id.clone(),
                 worktree_id: start.id.clone(),
                 name: "a1".into(),

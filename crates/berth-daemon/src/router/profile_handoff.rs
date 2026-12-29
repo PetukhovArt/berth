@@ -39,6 +39,7 @@ impl Daemon {
                 &profile.id,
                 spec.auto_title,
                 ChatLaunch {
+                    creation_source: Some(berth_core::SessionCreationSource::Agent),
                     access: Some(Requested::Personal.to_string()),
                     ..ChatLaunch::default()
                 },

@@ -440,6 +440,7 @@ mod tests {
             })
             .unwrap();
         let make_agent = |id: &str, name: &str| Agent {
+            creation_source: None,
             id: AgentId(id.into()),
             worktree_id: WorktreeId("w1".into()),
             name: name.into(),
@@ -562,6 +563,7 @@ mod tests {
             })
             .unwrap();
         let make_agent = |id: &str, name: &str| Agent {
+            creation_source: None,
             id: AgentId(id.into()),
             worktree_id: WorktreeId("w1".into()),
             name: name.into(),

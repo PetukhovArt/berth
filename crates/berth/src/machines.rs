@@ -204,6 +204,7 @@ pub fn run_place(
     };
     let ask = json!({
         "project": project,
+        "creation_source": req.creation_source,
         "branch": req.worktree,
         "base": req.base,
         "harness": req.kind.unwrap_or_default().as_str(),

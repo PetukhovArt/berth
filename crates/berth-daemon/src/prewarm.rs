@@ -189,6 +189,7 @@ impl Daemon {
             return Ok(());
         }
         let agent = Agent {
+            creation_source: None,
             id: AgentId::generate(),
             worktree_id: worktree_id.clone(),
             name: "prewarm".into(),

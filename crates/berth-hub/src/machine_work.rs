@@ -82,6 +82,8 @@ pub enum MachineWork {
         semaphores: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         reaches: Vec<String>,
+        #[serde(default)]
+        creation_source: Option<berth_core::SessionCreationSource>,
     },
     Deliver {
         agent: String,
