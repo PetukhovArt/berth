@@ -1,5 +1,6 @@
-import { expect, test } from 'vitest';
-import { chatBlocks } from '../apps/web/src/widgets/conversation/model/chatBlocks.ts';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { visibleMessage } from '../apps/web/src/widgets/conversation/model/visibleMessage.ts';
 
 test('compact indexes stay out of chat turns and quoted examples stay visible', () => {
   const index = '[verbatim-compact: L3 index | 30 calls folded; their full text and outputs (162195 chars) saved to C:/test/compact-offload/check/turn-toolu_demo.txt; @L<n> is the line there, Read it with offset n]\nRan: echo demo\nFetched (rerun for the current state): demo';
@@ -15,10 +16,14 @@ test('compact indexes stay out of chat turns and quoted examples stay visible', 
     { ...message, key: 'mixed', text: index + '\n\nUseful\n' + index.replace('<n>', '') + '\nNoted on the way:\n- demo\nReplied:\ndemo' },
     { ...message, key: 'tool', text: index, tool: 'Read' },
   ];
-  const blocks = chatBlocks(history);
-  expect(blocks.map((block) => block.key)).toEqual(['prompt', 'answer:turn', 'answer', 'example', 'mixed', 'tool:tools']);
-  expect(blocks[2].message.text).toBe('Done');
-  expect(blocks[3].message.text).toBe(example);
-  expect(blocks[4].message.text).toBe('Useful');
-  expect(history[1].text).toBe('Done\n' + index);
+  assert.deepEqual(history.map(visibleMessage), [
+    history[0],
+    { ...history[1], text: 'Done' },
+    null,
+    null,
+    history[4],
+    { ...history[5], text: 'Useful' },
+    history[6],
+  ]);
+  assert.equal(history[1].text, 'Done\n' + index);
 });
