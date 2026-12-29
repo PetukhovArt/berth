@@ -12,6 +12,7 @@ import { onlyPrimaryPressed } from '../../../shared/lib/platform';
 import { stripSpeechFillers } from '../../../shared/lib/speechFillers';
 import { acpPrompt, createAcpAgent, createTerminal, entitySessionRef, openChannel, placeAgent, describeLaunchUnavailability, preferredProfileId, resolveLaunchChoice, resolveLaunchDefaults, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type SessionRef, useAction, useBerth, useLaunchChoices, useOpenWorkspace, PERSONAL_ACCESS, worktreesOfProject } from '../../../entities/session';
 import { SUBSCRIPTION_FAMILIES, isNamedProfile, profileFamily, useLaunchProviders, type Provider } from '../../../shared/api/providers';
+import { SubscriptionLimitChip } from '../../../entities/subscription-limits';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
 import { useProjectConversations } from '../model/conversations';
@@ -466,6 +467,7 @@ function onVisible(visible: boolean) {
                         <VButton v-if="option.provider" link size="small" :label="t('agents.newSession.kindSignIn')" data-testid="new-session-kind-sign-in" @mousedown.stop @click.stop="kindStates.signIn(option.provider)" />
                       </template>
                       <span v-else-if="option.state === 'checking' || option.state === 'unverified'" class="kind-badge">{{ t(option.state === 'checking' ? 'agents.newSession.kindChecking' : 'agents.newSession.kindUnverified') }}</span>
+                      <SubscriptionLimitChip v-else-if="option.state === 'ready' && option.provider && !placing" :provider="option.provider.id" placement="option" />
                     </span>
                   </template>
                 </VSelect>
@@ -474,6 +476,8 @@ function onVisible(visible: boolean) {
           </template>
         </NewSessionTarget>
         <VMessage v-if="!continuing && !chosenDefinition && unavailableMessage" severity="warn" data-testid="new-session-selected-profile-unavailable">{{ unavailableMessage }}</VMessage>
+        <SubscriptionLimitChip v-if="!continuing && !chosenDefinition && !placing && kind !== 'terminal' && !unavailableMessage"
+          :provider="kind" :model="launchDefaults(kind).model ?? undefined" placement="selected" />
         <div class="basic-actions">
           <VButton class="chips-action" size="small" severity="secondary" type="button" icon-pos="right" :label="continuing ? t('agents.newSession.newTask') : t('agents.newSession.continueMode')" :aria-pressed="continuing" data-testid="new-session-continue" @click="continuing = !continuing">
             <template #icon><component :is="continuing ? ChevronLeft : ChevronRight" :size="14" aria-hidden="true" /></template>
@@ -762,6 +766,15 @@ function onVisible(visible: boolean) {
   gap: var(--vr-space-3);
   width: 100%;
   min-width: 12rem;
+}
+
+.kind-option[data-state='ready'] {
+  flex-wrap: wrap;
+  row-gap: var(--vr-space-1);
+}
+
+.kind-option[data-state='ready'] .kind-label {
+  min-width: 8rem;
 }
 
 .kind-option:has([data-grouped='true']) {

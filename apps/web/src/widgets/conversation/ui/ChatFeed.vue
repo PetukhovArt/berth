@@ -2,9 +2,8 @@
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
 import { Check, ChevronDown, ChevronRight, ChevronUp, LoaderCircle } from '../../../shared/ui/icons';
 import { VMessage, VRowButton, useIsPhone, vTooltip } from '../../../shared/ui/kit';
-import { inspectorShown } from '../../../shared/model/inspector';
 import { useVirtualRows } from '../../../shared/ui/virtual-rows/useVirtualRows';
-import { worktreeOf } from '../../../features/session-view-switch';
+import { isAvailable } from '../../../features/session-view-switch';
 import { openLink } from '../../../features/open-link';
 import RichContent from '../../../shared/ui/rich-content/RichContent.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -58,7 +57,7 @@ const emit = defineEmits<{ restored: []; detailReady: [];openSubagent: [callId: 
 const { t, formatDate } = useI18n();
 const phone = useIsPhone();
 const openLocal = (target: { path: string; hash: string; line?: number; column?: number }) => openLink({ kind: 'local', ...target }, { from: props.panelId });
-const inlineFiles = computed(() => phone.value || !inspectorShown.value || !props.panelId || !worktreeOf(props.panelId));
+const inlineFiles = computed(() => phone.value || !props.panelId || !isAvailable(props.panelId, 'diff'));
 const visibleBlocks = computed(() => inlineFiles.value ? props.blocks : props.blocks.filter((block) => block.type !== 'files'));
 const working = computed(() => (props.workingSince === null ? '' : durationLabel(Math.max(0, Math.round((props.now - props.workingSince) / 1000)))));
 

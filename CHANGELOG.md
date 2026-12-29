@@ -2,7 +2,12 @@
 
 ## Unreleased
 
+- Changed desktop chats to leave the changed file list in Changes when that panel is available.
+- Changed Memory to omit provider quota windows.
 - Fixed dictated text remaining in the composer after sending with Enter.
+- Fixed missing subscription limits in the New Session agent list and below the selected agent.
+- Fixed chats losing their reading position when returning from Settings.
+- Fixed the Orchestrator button and model menu showing the general effort instead of the selected planner effort.
 
 ## 0.31.0 (2026-12-28)
 

@@ -12,7 +12,6 @@ import { LinkMenu, type LinkOps } from '../../../features/link-menu';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { agentLogFor } from '../../../shared/model/agentLog';
-import { useDock } from '../../../shared/model/dock';
 import { view } from '../../../shared/model/nav';
 import { chatBlocks, type ChatBlock } from '../model/chatBlocks';
 import { composerDraftFor } from '../model/composerDrafts';
@@ -47,7 +46,6 @@ const { t, formatRelative, formatDate } = useI18n();
 const external = useExternalSessions();
 const berth = useBerth();
 const dock = useSessionDock();
-const { shown: shownPanels } = useDock();
 const phone = useIsPhone();
 const action = useAction();
 const scroller = useTemplateRef<HTMLElement>('scroller');
@@ -676,7 +674,7 @@ function captureTabReading() {
 }
 
 function syncVisibility() {
-  const next = inView && (props.panel?.isVisible ?? true);
+  const next = view.value.kind === 'agents' && inView && (props.panel?.isVisible ?? true);
   if (next === shown) return;
   if (!next) captureTabReading();
   shown = next;
@@ -684,13 +682,7 @@ function syncVisibility() {
   if (shown) void resumeVisibleChat();
 }
 
-watch(
-  () => view.value.kind,
-  (kind, previous) => {
-    if (kind === 'agents' && previous === 'settings' && (!props.panelId || shownPanels.value.has(props.panelId))) void toBottom();
-  },
-  { flush: 'post' },
-);
+watch(() => view.value.kind, syncVisibility, { flush: 'sync' });
 
 onMounted(() => {
   if (acp && !loading.value && !feed.value?.virtualized) void toBottom();

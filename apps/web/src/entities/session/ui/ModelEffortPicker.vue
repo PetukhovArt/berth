@@ -299,7 +299,12 @@ const selectedChoice = computed(() =>
   allChoices.value.find((c) => c.value === props.modelOption.current) ?? allChoices.value[0],
 );
 
-const currentEffort = computed(() => props.effortOption?.current ?? '');
+const currentEffort = computed(() => {
+  const choice = selectedChoice.value;
+  if (!choice?.orchestrator) return props.effortOption?.current ?? '';
+  const planner = props.orchestratorPlannerOption?.current;
+  return matchedPlannerGroup(choice)?.efforts.find((entry) => entry.rawValue === planner)?.effortKey ?? '';
+});
 const currentEffortLabel = computed(() =>
   currentEffort.value ? effortLabelOf(currentEffort.value, Boolean(props.narrow || useSheet.value)) : '',
 );
