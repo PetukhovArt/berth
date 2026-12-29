@@ -294,8 +294,12 @@ const talk = useHoldToTalk({
   onSend: async (text) => {
     if (!voice.active.value) {
       const shouldSend = sendAfterDictation && selection?.draft === draft.value && (!props.panelId || activeKey.value === props.panelId);
-      insertDictated(text);
-      if (shouldSend) void sendDraft();
+      if (shouldSend) {
+        draft.value = dictatedDraft(text).text;
+        void sendDraft();
+      } else {
+        insertDictated(text);
+      }
       return;
     }
     if (props.mode === 'channel') {

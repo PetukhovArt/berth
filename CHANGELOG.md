@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed dictated text remaining in the composer after sending with Enter.
+
 ## 0.31.0 (2026-12-28)
 
 - Added a Projects list on phones with workspace groups, path search and controls to add, rename and remove projects.
