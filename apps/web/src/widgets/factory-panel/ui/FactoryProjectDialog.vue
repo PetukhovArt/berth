@@ -3,7 +3,7 @@ import { useLaunchProviders } from '../../../shared/api/providers';
 import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import { daemonMachineName, LaunchModelEffortPicker } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { VButton, VCheckbox, VDialog, VInputText, VMessage, VSelect } from '../../../shared/ui/kit';
+import { VButton, VCheckbox, VDialog, VInputText, VMessage, VSelect, vTooltip } from '../../../shared/ui/kit';
 import { formatTrackerRef, formatTrackerSpec, type DiscoveredBlueprint, type FactoryProjectConfig, type FactoryRow } from '../model/intake';
 import { provideProjectScope } from '../model/project-scope';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
@@ -106,27 +106,7 @@ const orphan = computed(() => {
   return unreachable(graph, form.profile).find(id => !ignored.includes(id));
 });
 const conflict = computed(() => form.blueprint && sharedReviewer(form.blueprint));
-const changes = computed(() => {
-  const before = baseline.value;
-  if (!before) return [];
-  const names = new Set<string>();
-  const old = before.blueprint;
-  const next = form.blueprint;
-  if (next?.session !== old?.session) names.add(t('factory.flow.execution'));
-  if (JSON.stringify(old?.['x-berth']) !== JSON.stringify(next?.['x-berth'])) names.add(t('factory.flow.allowSkip'));
-  if (JSON.stringify({ ...before, blueprint: null }) !== JSON.stringify({ ...form, blueprint: null })) names.add(t('factory.preview.projects'));
-  if (JSON.stringify(old?.events) !== JSON.stringify(next?.events)) names.add(t('factory.editor.events'));
-  for (const key of ['states', 'stages', 'gates'] as const) {
-    const previous = new Map(old?.[key].map(item => ['id' in item ? item.id : item.state, JSON.stringify(item)]));
-    for (const item of next?.[key] ?? []) {
-      const id = 'id' in item ? item.id : item.state;
-      if (previous.get(id) !== JSON.stringify(item)) names.add(id);
-      previous.delete(id);
-    }
-    for (const id of previous.keys()) names.add(id);
-  }
-  return [...names];
-});
+const changes = computed(() => baseline.value ? difference(baseline.value, form) : []);
 
 function difference(before: unknown, after: unknown, path = ''): { path: string; old: string; next: string }[] {
   if (before === after) return [];
@@ -233,11 +213,14 @@ function submit() {
     @update:visible="emit('update:visible', $event)"
   >
     <div v-if="visible && editingRow" class="modes">
-      <VButton v-if="installed" :disabled="dirty" size="small" :severity="mode === 'live' ? 'primary' : 'secondary'" :label="t('factory.control.monitor')" data-testid="factory-mode-live" @click="mode = 'live'; refresh()" />
+      <span v-if="installed" v-tooltip="dirty ? t('factory.flow.saveForLive') : undefined">
+        <VButton :disabled="dirty" size="small" :severity="mode === 'live' ? 'primary' : 'secondary'" :label="t('factory.control.monitor')" data-testid="factory-mode-live" @click="mode = 'live'; refresh()" />
+      </span>
       <VButton size="small" :severity="mode === 'edit' ? 'primary' : 'secondary'" :label="t('factory.flow.edit')" data-testid="factory-mode-edit" @click="mode = 'edit'" />
-      <VButton size="small" :severity="mode === 'simulate' ? 'primary' : 'secondary'" :label="t('factory.flow.simulate')" :disabled="!!problem" data-testid="factory-mode-simulate" @click="mode = 'simulate'" />
+      <span v-tooltip="problem || undefined">
+        <VButton size="small" :severity="mode === 'simulate' ? 'primary' : 'secondary'" :label="t('factory.flow.simulate')" :disabled="!!problem" data-testid="factory-mode-simulate" @click="mode = 'simulate'" />
+      </span>
     </div>
-    <p v-if="installed && dirty" class="hint">{{ t('factory.flow.saveForLive') }}</p>
     <VMessage v-if="mode === 'live' && liveFailure" severity="error">{{ liveFailure }}</VMessage>
     <BlueprintEditor v-if="visible && editingRow" :key="editingRow.id" :blueprint="mode === 'live' ? baseline?.blueprint : form.blueprint" :profile="mode === 'live' && baseline ? baseline.profile : form.profile" :mode="mode" :revision="baseline?.revision" :items="liveItems" :live-error="!!liveFailure" :team-review="form.teamReview" :inert="busy" :library="library" @scratch="form.blueprint = blankBlueprint()">
     <div class="config-form">
@@ -311,9 +294,9 @@ function submit() {
     <VMessage v-if="visibleProblem || error" class="problem" severity="error">{{ visibleProblem || error }}</VMessage>
     <VMessage v-else-if="orphan" class="problem" severity="warn">{{ t('factory.editor.orphan', { name: orphan }) }}</VMessage>
     <VMessage v-else-if="conflict" class="problem" severity="warn">{{ t('factory.flow.conflict', { name: conflict }) }}</VMessage>
-    <details v-if="changes.length && baseline" class="diff" data-testid="factory-diff">
-      <summary>{{ t('factory.preview.draft') }} · {{ changes.join(', ') }}</summary>
-      <div v-for="line in difference(baseline, form)" :key="line.path">
+    <details v-if="changes.length" class="diff" data-testid="factory-diff">
+      <summary>{{ t('factory.preview.draft') }}</summary>
+      <div v-for="line in changes" :key="line.path">
         <strong>{{ line.path }}</strong>
         <del>{{ line.old }}</del> → <ins>{{ line.next }}</ins>
       </div>
@@ -333,8 +316,7 @@ function submit() {
 .hint { margin: 0; color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); line-height: 1.5; }
 .grid-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--vr-space-3); }
 .grid-two > *, .config-form > * { min-width: 0; }
-.problem, .changes { max-height: 12dvh; overflow: auto; overflow-wrap: anywhere; color: var(--vr-color-text-muted); }
-.problem { flex: none; }
+.problem { flex: none; max-height: 12dvh; overflow: auto; overflow-wrap: anywhere; color: var(--vr-color-text-muted); }
 .checks { display: flex; flex-direction: column; gap: var(--vr-space-2); }
 .check { display: flex; align-items: center; gap: var(--vr-space-2); cursor: pointer; }
 .actions { padding-top: var(--vr-space-2); }

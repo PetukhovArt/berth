@@ -10,6 +10,7 @@ export const factory = {
     estimate: 'Estimated cost {cost}',
   },
   flow: {
+    redo: 'Redo',
     scratch: 'Start from scratch',
     library: 'Step library',
     gate: 'Approval',
@@ -78,6 +79,8 @@ export const factory = {
     copy: 'Reuse role and report schema',
   },
   inspector: {
+    matches: 'Matching values',
+    custom: 'Enter manually',
     description: 'State description',
     role: 'Role',
     agent: 'Agent for this step',

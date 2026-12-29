@@ -34,9 +34,11 @@ function output(graph: Blueprint, source: string, handle: string, index?: number
       },
     };
   }
-  if (handle !== 'out' && handle !== 'return') return;
-  const i = index ?? exits.findIndex(exit => exit.to === '' && !!exit.rounds === (handle === 'return'));
+  const port = /^(out|return)(?:-(\d+))?$/.exec(handle);
+  if (!port) return;
+  const i = port[2] ? Number(port[2]) : index ?? -1;
   const exit = exits[i];
+  if (port[2] && (!exit || exit.to === undefined || !!exit.rounds !== (port[1] === 'return'))) return;
   return { kind: 'work' as const, index: i, exits, exit, target: exit?.to, set(target: string) { if (exit) exit.to = target; } };
 }
 
@@ -73,14 +75,16 @@ export function changeLink(graph: Blueprint, connection: Connection | null, prev
     next.set(target);
     return { source, index: next.index };
   };
-  if (sourceHandle === 'return' && !exit?.rounds) return;
+  if (moving && sourceHandle === 'return' && !exit?.rounds) return;
   const unconditional = next.exits.findIndex(item => !item.when);
   if (exit && !exit.when && unconditional >= 0) return;
   const index = unconditional < 0 ? next.exits.length : unconditional;
   return () => {
     if (moving) moving.exits.splice(moving.index, 1);
-    next.exits.splice(index, 0, exit ? { ...exit, to: target } : unconditional < 0
-      ? { to: target } : { to: target, when: { field: 'status', in: [''] } });
+    const branch: Exit = { ...exit, to: target };
+    if (!exit && sourceHandle === 'return') branch.rounds = 3;
+    if (!exit && unconditional >= 0) branch.when = { field: 'status', in: [] };
+    next.exits.splice(index, 0, branch);
     return { source, index };
   };
 }

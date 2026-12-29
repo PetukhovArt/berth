@@ -16,7 +16,7 @@ import { VButton, VIconButton, VInputText, VMultiSelect, VSelect, VTextarea } fr
 import { runnerInputs } from '../model/blueprint';
 import BlueprintCondition from './BlueprintCondition.vue';
 
-const props = defineProps<{ stage: Stage; stages: string[]; states: string[]; exitIndex?: number | null; single: boolean }>();
+const props = defineProps<{ stage: Stage; reports: Stage[]; library: Stage[]; stages: string[]; states: string[]; exitIndex?: number | null; single: boolean }>();
 const entries = ref<HTMLElement>();
 const keys = new WeakMap<Exit, symbol>();
 function exitKey(exit: Exit) {
@@ -99,14 +99,14 @@ async function reveal(index?: number | null) {
     entry.scrollIntoView({ block: 'nearest' });
   }
 }
-watch(() => props.exitIndex, reveal, { immediate: true });
+watch(() => [props.exitIndex, props.stage.exits.length], () => reveal(props.exitIndex), { immediate: true });
 
 function addExit() {
   const exits = props.stage.exits;
   const fallback = exits.findIndex(exit => !exit.when);
   const index = fallback < 0 ? exits.length : fallback;
   const exit: Exit = { ask: true };
-  if (fallback >= 0) exit.when = { field: 'status', in: [''] };
+  if (fallback >= 0) exit.when = { field: 'status', in: [] };
   exits.splice(index, 0, exit);
   void reveal(index);
 }
@@ -225,8 +225,8 @@ function move(index: number, delta: number) {
           </label>
         </template>
         <VButton text severity="secondary" size="small" :label="t(exit.when ? 'factory.inspector.clearCondition' : 'factory.inspector.addCondition')"
-          @click="exit.when = exit.when ? undefined : { field: 'status', in: [''] }" />
-        <BlueprintCondition v-if="exit.when" :condition="exit.when" :stages="stages" :current="stage.id" />
+          @click="exit.when = exit.when ? undefined : { field: 'status', in: [] }" />
+        <BlueprintCondition v-if="exit.when" :condition="exit.when" :stages="stages" :current="stage.id" :reports="reports" :library="library" />
         <label class="vr-form-field">
           <span>{{ t('factory.inspector.post') }}</span>
           <VInputText :model-value="exit.post" @update:model-value="exit.post = $event || undefined" />

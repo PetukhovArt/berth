@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import '@vue-flow/core/dist/style.css';
-import { computed, nextTick, onScopeDispose, ref, shallowRef, useId, watch } from 'vue';
+import { computed, nextTick, onScopeDispose, ref, shallowReactive, shallowRef, useId, watch } from 'vue';
+import { useBlueprintHistory } from '../model/blueprintHistory';
 import { changeLink, fallbackHandles, type BlueprintLink } from '../model/blueprintLinks';
+import { blueprintPorts, linkHandles } from '../model/blueprintPorts';
 import { ConnectionMode, type EdgeMouseEvent, type EdgeUpdateEvent, Handle, MarkerType, Position, useVueFlow, VueFlow, type Connection } from '@vue-flow/core';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { Scan } from '../../../shared/ui/icons';
+import { PanelRight, RotateCcw, RotateCw, Scan, Trash2 } from '../../../shared/ui/icons';
 import { VButton, VInputText, VSelect, vTooltip } from '../../../shared/ui/kit';
 import { runnerInputs, type Blueprint, type Exit, type State } from '../model/blueprint';
 import { addState, entryState } from '../model/blueprintGraph';
@@ -17,16 +19,16 @@ import type { FactoryItem } from '../model/factory';
 import BlueprintSimulation from './BlueprintSimulation.vue';
 import BlueprintLive from './BlueprintLive.vue';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   blueprint?: Blueprint;
-  library: Blueprint['stages'];
+  library?: Blueprint['stages'];
   profile: 'lite' | 'full';
   mode: 'edit' | 'simulate' | 'live';
   items?: FactoryItem[];
   liveError?: boolean;
   teamReview?: boolean;
   revision?: string;
-}>();
+}>(), { library: () => [] });
 const emit = defineEmits<{ scratch: []; select: [id: string | null] }>();
 const paletteOpen = ref(true);
 const collapsed = ref(false);
@@ -35,10 +37,10 @@ const simulation = ref('');
 const active = computed(() => props.mode === 'simulate' ? simulation.value : selected.value);
 
 const flowId = useId();
-const { screenToFlowCoordinate, setViewport, fitView, dimensions, zoomIn, zoomOut } = useVueFlow(flowId);
+const { screenToFlowCoordinate, setViewport, fitView, dimensions, zoomIn, zoomOut, updateNodeInternals } = useVueFlow(flowId);
 const panel = ref<'project' | 'step' | 'events' | 'add'>('project');
 const selected = ref<string | null>(null);
-const positions = new Map<string, { x: number; y: number }>();
+const positions = shallowReactive(new Map<string, { x: number; y: number }>());
 const selectedExit = shallowRef<Exit>();
 const selectedStage = computed(() => props.blueprint?.stages.find(stage => stage.state === selected.value));
 const exitIndex = computed(() => {
@@ -61,6 +63,14 @@ const validId = computed(() => !reserved.value && /^[a-z][a-z0-9_-]*$/.test(newI
 
 function show(page: typeof panel.value, id: string | null = null, exit?: number) {
   collapsed.value = false;
+  select(page, id, exit);
+}
+
+function dismissOverlay() {
+  if (editor.value && editor.value.clientWidth <= 740) collapsed.value = true;
+}
+
+function select(page: typeof panel.value, id: string | null = null, exit?: number) {
   if (props.mode === 'simulate') return;
   panel.value = page;
   emit('select', id);
@@ -119,8 +129,8 @@ function scratch() {
   Object.assign(graph, blankBlueprint());
   positions.clear();
   void setViewport({ x: 0, y: 0, zoom: 1 });
-  show('project');
-  collapsed.value = true;
+  select('project');
+  dismissOverlay();
 }
 
 function changeStart() {
@@ -154,7 +164,8 @@ function add(key: string, position?: { x: number; y: number }) {
   }
   dropped = !!position;
   positions.set(id, position ?? freePosition());
-  show('step', id);
+  select('step', id);
+  if (position) dismissOverlay();
 }
 
 function dragOver(event: DragEvent) {
@@ -181,28 +192,24 @@ function create() {
 }
 
 const editor = ref<HTMLElement>();
-const history = shallowRef<{ graph: string; positions: typeof positions; selected: string | null }[]>([]);
 
 function checkpoint() {
-  if (!props.blueprint) return;
   editor.value?.focus({ preventScroll: true });
-  const snapshot = { graph: JSON.stringify(props.blueprint), positions: new Map(positions), selected: selected.value };
-  history.value = [...history.value.slice(-29), snapshot];
+  history.checkpoint();
 }
 
-function undo() {
-  const snapshot = history.value.at(-1);
-  const graph = props.blueprint;
-  if (!graph || !snapshot || !editing.value) return;
+function restore(action: 'undo' | 'redo') {
+  if (!editing.value) return;
+  const target = history[action]();
+  if (!target) return;
   editor.value?.focus({ preventScroll: true });
-  history.value = history.value.slice(0, -1);
-  const restored: Blueprint = JSON.parse(snapshot.graph);
-  for (const key of Object.keys(graph)) if (!Object.hasOwn(restored, key)) Reflect.deleteProperty(graph, key);
-  Object.assign(graph, restored);
-  positions.clear();
-  for (const [id, point] of snapshot.positions) positions.set(id, point);
-  show(snapshot.selected ? 'step' : 'project', snapshot.selected);
+  show(target.panel, target.id, target.exit);
   fit();
+}
+
+function moveNodes(items: { id: string; position: { x: number; y: number } }[]) {
+  if (!editing.value) return;
+  for (const { id, position } of items) positions.set(id, { ...position });
 }
 
 function remove() {
@@ -216,14 +223,21 @@ function remove() {
   fit();
 }
 
+function groupTyping({ target }: Event) {
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement && target.type === 'text') {
+    history.input(target);
+  }
+}
+
 function shortcut(event: KeyboardEvent) {
-  if (!editing.value || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
+  if (!editing.value || event.defaultPrevented || event.isComposing || event.altKey) return;
   if (!(event.target instanceof Element) || event.target.closest('input, textarea, select, [contenteditable], [role="combobox"], [role="textbox"]')) return;
   if (event.ctrlKey || event.metaKey) {
-    if (event.code !== 'KeyZ' || !history.value.length) return;
+    const redo = event.code === 'KeyZ' ? event.shiftKey : event.code === 'KeyY' && !event.shiftKey;
+    if (!redo && event.code !== 'KeyZ') return;
     event.preventDefault();
-    undo();
-  } else if (selected.value && (event.key === 'Delete' || event.key === 'Backspace')) {
+    restore(redo ? 'redo' : 'undo');
+  } else if (!event.shiftKey && selected.value && (event.key === 'Delete' || event.key === 'Backspace')) {
     event.preventDefault();
     confirming.value = true;
   }
@@ -235,7 +249,9 @@ function connect(connection: Connection | null, previous?: BlueprintLink) {
   if (!apply) return;
   checkpoint();
   const { source, index } = apply();
-  show('step', source, index);
+  select('step', source, index);
+  const adding = !previous && (connection?.sourceHandle === 'out' || connection?.sourceHandle === 'return');
+  if (adding && selectedExit.value?.when?.in.length === 0) collapsed.value = false;
 }
 
 let drag: { start: MouseEvent; link: BlueprintLink; controller: AbortController } | undefined;
@@ -288,7 +304,6 @@ function finishDrag({ event }: EdgeMouseEvent) {
 
 watch(() => dimensions.value.width, () => fit(editing.value ? undefined : active.value ?? undefined));
 watch(() => props.blueprint, () => {
-  history.value = [];
   positions.clear();
   show('project');
   fit();
@@ -322,14 +337,14 @@ const edges = computed(() => {
     const highlighted = active.value === source && (!editing.value || exitIndex.value == null || exitIndex.value === index);
     const color = highlighted ? 'var(--vr-status-running)' : back ? 'var(--vr-status-feedback)' : 'var(--vr-color-text-muted)';
     return {
-      id: [source, handle ?? back, index].join('/'), source, target, type: 'smoothstep', data: { index }, markerEnd: MarkerType.ArrowClosed,
-      sourceHandle: handle ?? (back ? 'return' : 'out'), targetHandle: back ? 'back' : 'in',
+      id: [source, handle ?? back, index].join('/'), source, target, type: 'smoothstep', data: { index, back }, markerEnd: MarkerType.ArrowClosed,
+      ...linkHandles(source, back, index, handle), interactionWidth: 10,
       label: highlighted || back && index != null ? label : '', labelStyle: { fill: color }, labelBgStyle: { fill: 'var(--vr-color-canvas)' },
       style: { stroke: color, strokeWidth: highlighted ? 3 : 1.5, strokeDasharray: back ? '5 4' : '' }, zIndex: highlighted ? 1 : 0,
     };
   });
 });
-const nodes = computed(() => {
+const layout = computed(() => {
   const graph = props.blueprint;
   if (!graph) return [];
   const ordered = new Set<string>();
@@ -337,7 +352,7 @@ const nodes = computed(() => {
     if (ordered.has(id)) return;
     ordered.add(id);
     for (const link of edges.value) {
-      if (link.source === id && link.sourceHandle !== 'return') visit(link.target);
+      if (link.source === id && !link.data.back) visit(link.target);
     }
   };
   if (start.value) visit(start.value);
@@ -354,40 +369,80 @@ const nodes = computed(() => {
       id, type: 'stage', position: positions.get(id) ?? { x: (reverse ? 3 - i % 4 : i % 4) * 280, y: row * 140 },
       sourcePosition: reverse ? Position.Left : Position.Right,
       targetPosition: reverse ? Position.Right : Position.Left,
-      data: { caption, current, kind: state?.kind, fallbacks: fallbackHandles(graph, stage?.exits ?? []), first: start.value === id },
+      data: { caption, current, kind: state?.kind, exits: stage?.exits ?? [], fallbacks: fallbackHandles(graph, stage?.exits ?? []), first: start.value === id },
     };
   });
 });
+const nodes = computed(() => layout.value.map(node => {
+  const { exits, fallbacks, ...data } = node.data;
+  const ports = blueprintPorts(node, layout.value, edges.value, data.kind, exits, fallbacks);
+  const sides = [
+    { position: node.sourcePosition, ids: ports.outputs },
+    { position: node.targetPosition, ids: ports.inputs },
+    { position: Position.Top, ids: ports.top },
+    { position: Position.Bottom, ids: ports.bottom },
+  ];
+  const handles = sides.flatMap(({ position, ids }) => ids.map((id, i) => {
+    const target = id.startsWith('in') || id === 'back';
+    const axis = position === Position.Top || position === Position.Bottom ? 'left' : 'top';
+    const label = target ? 'factory.inspector.target' : id.startsWith('fallback-') ? 'factory.flow.exhausted'
+      : id.startsWith('return') ? data.kind === 'human' ? 'factory.editor.reject' : 'factory.inspector.rounds'
+      : data.kind === 'human' ? 'factory.editor.approve' : 'factory.inspector.addExit';
+    const add = data.kind === 'work' && (id === 'out' || id === 'return');
+    return { id, position, target, add, title: t(label), style: { [axis]: (i + 1) * 100 / (ids.length + 1) + '%' } };
+  }));
+  const size = {
+    minWidth: (Math.max(ports.top.length, ports.bottom.length) + 1) * 22 + 'px',
+    minHeight: Math.max(78, (Math.max(ports.inputs.length, ports.outputs.length) + 1) * 22) + 'px',
+  };
+  return { ...node, data: { ...data, handles, size } };
+}));
+watch(() => JSON.stringify(nodes.value.map(node => node.data.handles)), () => updateNodeInternals(), { flush: 'post' });
 watch(nodes, items => {
-  for (const item of items) positions.set(item.id, item.position);
+  for (const item of items) if (!positions.has(item.id)) positions.set(item.id, { ...item.position });
 }, { immediate: true });
+
+const history = useBlueprintHistory(() => props.blueprint, positions, () => ({
+  panel: panel.value, id: selected.value, exit: exitIndex.value,
+}));
+const { canUndo, canRedo } = history;
 </script>
 
 <template>
-  <div ref="editor" class="editor" data-testid="factory-blueprint-editor" tabindex="-1" @keydown="shortcut">
+  <div ref="editor" class="editor" data-testid="factory-blueprint-editor" tabindex="-1" @keydown="shortcut" @input.capture="groupTyping" @focusout="history.blur">
     <header v-if="blueprint || editing">
-      <VButton v-if="editing" size="small" severity="secondary" :label="t('factory.flow.scratch')" data-testid="factory-scratch" @click="scratch" />
+      <VButton v-if="editing" class="vr-touch-target" severity="secondary" :label="t('factory.flow.scratch')" data-testid="factory-scratch" @click="scratch" />
       <template v-if="editing && blueprint">
-      <VButton size="small" :severity="paletteOpen ? 'primary' : 'secondary'" :aria-pressed="paletteOpen" :label="t('factory.flow.library')" data-testid="factory-library" @click="paletteOpen = !paletteOpen" />
-      <VButton size="small" :severity="panel === 'project' ? 'primary' : 'secondary'" :label="t('factory.preview.projects')" data-testid="factory-blueprint-project" @click="show('project')" />
-      <VButton size="small" :severity="panel === 'events' ? 'primary' : 'secondary'" :label="t('factory.editor.events')" data-testid="factory-blueprint-events" @click="show('events')" />
-      <VButton size="small" severity="secondary" :label="t('factory.preview.addStep')" data-testid="factory-blueprint-add" @click="show('add')" />
+      <VButton class="vr-touch-target" :severity="paletteOpen ? 'primary' : 'secondary'" :aria-pressed="paletteOpen" :label="t('factory.flow.library')" data-testid="factory-library" @click="paletteOpen = !paletteOpen" />
+      <VButton class="vr-touch-target" :severity="!collapsed && panel === 'project' ? 'primary' : 'secondary'" :label="t('factory.preview.projects')" data-testid="factory-blueprint-project" @click="show('project')" />
+      <VButton class="vr-touch-target" :severity="!collapsed && panel === 'events' ? 'primary' : 'secondary'" :label="t('factory.editor.events')" data-testid="factory-blueprint-events" @click="show('events')" />
+      <VButton class="vr-touch-target" severity="secondary" :label="t('factory.preview.addStep')" data-testid="factory-blueprint-add" @click="show('add')" />
       </template>
       <div v-if="blueprint" class="navigation">
         <template v-if="editing">
-          <template v-if="selected">
-            <VButton v-if="confirming" size="small" severity="danger" :label="t('factory.editor.confirm', { name: selected })" data-testid="factory-blueprint-confirm" @click="remove" />
-            <VButton v-else text size="small" severity="danger" :label="t('factory.preview.deleteStep')" data-testid="factory-blueprint-delete" @click="confirming = true" />
-            <VButton v-if="confirming" text size="small" severity="secondary" :label="t('factory.control.cancel')" @click="confirming = false" />
+          <template v-if="selected && confirming">
+            <VButton class="vr-touch-target" severity="danger" :label="t('factory.editor.confirm', { name: selected })" data-testid="factory-blueprint-confirm" @click="remove" />
+            <VButton text class="vr-touch-target" severity="secondary" :label="t('factory.control.cancel')" @click="confirming = false" />
           </template>
-          <VButton size="small" severity="secondary" :label="t('attention.inbox.undo')" :disabled="!history.length" data-testid="factory-blueprint-undo" @click="undo" />
+          <VButton v-else :disabled="!selected" text class="vr-touch-target" severity="danger" v-tooltip="t('factory.preview.deleteStep')" :aria-label="t('factory.preview.deleteStep')" data-testid="factory-blueprint-delete" @click="confirming = true">
+            <template #icon><Trash2 :size="16" /></template>
+          </VButton>
+          <VButton class="vr-touch-target" severity="secondary" v-tooltip="t('attention.inbox.undo')" :aria-label="t('attention.inbox.undo')" :disabled="!canUndo" data-testid="factory-blueprint-undo" @click="restore('undo')">
+            <template #icon><RotateCcw :size="16" /></template>
+          </VButton>
+          <VButton class="vr-touch-target" severity="secondary" v-tooltip="t('factory.flow.redo')" :aria-label="t('factory.flow.redo')" :disabled="!canRedo" data-testid="factory-blueprint-redo" @click="restore('redo')">
+            <template #icon><RotateCw :size="16" /></template>
+          </VButton>
         </template>
         <strong v-if="mode === 'simulate'" class="current" data-testid="factory-sim-current">{{ simulation }}</strong>
         <VSelect v-else class="picker" filter :model-value="selected" :options="blueprint.states" option-value="id" option-label="id" :aria-label="t('factory.preview.steps')" :placeholder="t('factory.preview.steps')" data-testid="factory-blueprint-select" @update:model-value="focus" />
+        <VButton v-if="collapsed" v-tooltip="t('factory.flow.details')" class="vr-touch-target" severity="secondary" :aria-label="t('factory.flow.details')" data-testid="factory-sheet-open" @click="collapsed = false">
+          <template #icon><PanelRight :size="16" /></template>
+        </VButton>
         <div class="zoom">
-          <VButton size="small" severity="secondary" label="−" :aria-label="t('rules.zoomOut')" @click="zoomOut()" />
-          <VButton size="small" severity="secondary" label="+" :aria-label="t('rules.zoomIn')" @click="zoomIn()" />
-          <VButton v-tooltip="t('rules.fit')" size="small" severity="secondary" :aria-label="t('rules.fit')" @click="fit()">
+          <VButton class="vr-touch-target" severity="secondary" label="−" :aria-label="t('rules.zoomOut')" @click="zoomOut()" />
+          <VButton class="vr-touch-target" severity="secondary" label="+" :aria-label="t('rules.zoomIn')" @click="zoomIn()" />
+          <VButton v-tooltip="t('rules.fit')" class="vr-touch-target" severity="secondary" :aria-label="t('rules.fit')" @click="fit()">
             <template #icon><Scan :size="16" /></template>
           </VButton>
         </div>
@@ -399,36 +454,30 @@ watch(nodes, items => {
       <div class="board" @dragover="dragOver" @drop="drop" @keydown.enter.prevent="inspect" @keydown.space.prevent="inspect">
         <VueFlow :id="flowId" :nodes="nodes" :edges="edges" :min-zoom=".1" :auto-connect="false" :connection-mode="ConnectionMode.Strict" :connection-radius="connectionRadius" :edges-updatable="editing"
           @edge-update-start="startDrag" @edge-update="updateLink" @edge-update-end="finishDrag" :nodes-connectable="editing" :nodes-draggable="editing" :delete-key-code="null"
-          @nodes-initialized="initialized" @pane-click="collapsed = true" @node-click="show('step', $event.node.id)" @connect="connect"
-          @node-drag-stop="positions.set($event.node.id, { ...$event.node.position })"
+          @nodes-initialized="initialized" @pane-click="dismissOverlay" @node-click="show('step', $event.node.id)" @connect="connect"
+          @node-drag-stop="moveNodes($event.nodes)"
           @edge-click="show('step', $event.edge.source, $event.edge.data?.index)">
-          <template #node-stage="{ id, data, sourcePosition, targetPosition }">
-            <div class="node" :class="[data.kind, { selected: id === active, running: data.current?.length }]" :data-testid="'factory-blueprint-' + id">
-              <Handle type="target" id="in" :connectable="editing" v-tooltip="editing ? t('factory.inspector.target') : undefined" :position="targetPosition" />
-              <Handle type="target" id="back" v-tooltip="editing ? t('factory.inspector.target') : undefined" style="left: 30%" :connectable="editing" :position="Position.Bottom" />
+          <template #node-stage="{ id, data }">
+            <div class="node" :style="data.size" :class="[data.kind, { selected: id === active, running: data.current?.length }]" :data-testid="'factory-blueprint-' + id">
+              <Handle v-for="port in data.handles" :key="port.id" :id="port.id" :type="port.target ? 'target' : 'source'"
+                :class="{ add: editing && port.add }" :style="port.style" :position="port.position" :connectable="editing"
+                v-tooltip="editing ? port.title : undefined" />
               <strong>{{ data.first ? '▶ ' : '' }}{{ id }}</strong>
               <small v-if="data.current?.length">{{ data.current[0].key }} {{ data.current.length > 1 ? '+' + (data.current.length - 1) : '' }}</small>
               <small v-tooltip="data.caption">{{ data.caption }}</small>
-              <Handle v-if="data.kind !== 'end'" type="source" id="out" :connectable="editing" :position="sourcePosition"
-                v-tooltip="editing ? t(data.kind === 'human' ? 'factory.editor.approve' : 'factory.inspector.addExit') : undefined" />
-              <Handle v-if="data.kind !== 'end'" type="source" id="return" style="left: 70%" :connectable="editing" :position="Position.Bottom"
-                v-tooltip="editing ? t(data.kind === 'human' ? 'factory.editor.reject' : 'factory.inspector.rounds') : undefined" />
-              <Handle v-for="(handle, i) in data.fallbacks" :key="handle" type="source" :id="handle" :position="Position.Top" v-tooltip="editing ? t('factory.flow.exhausted') : undefined"
-                :style="{ left: (Number(i) + 1) * 100 / (data.fallbacks.length + 1) + '%' }" :connectable="editing" />
             </div>
           </template>
         </VueFlow>
         <span v-if="editing && !blueprint.states.length" class="empty">{{ t('factory.flow.empty') }}</span>
       </div>
       </div>
-      <VButton v-if="collapsed && blueprint" class="reopen" severity="secondary" :label="active || t('factory.flow.details')" @click="collapsed = false" />
       <aside :key="mode === 'simulate' ? mode : selected ?? panel">
         <VButton v-if="blueprint" class="fold" text severity="secondary" :label="t('factory.flow.canvas')" data-testid="factory-sheet-collapse" @click="collapsed = true" />
         <template v-if="mode === 'live' && blueprint">
           <BlueprintLive :unavailable="liveError" :blueprint="blueprint" :items="items ?? []" :revision="revision" :state-id="selected" @select="focus" />
           <slot name="routes" />
         </template>
-        <BlueprintSimulation v-else-if="mode === 'simulate' && blueprint && start" :blueprint="blueprint" :start="start" :team-review="teamReview" @visit="visit" />
+        <BlueprintSimulation v-else-if="mode === 'simulate' && blueprint && start" :blueprint="blueprint" :library="library" :start="start" :team-review="teamReview" @visit="visit" />
         <slot v-else-if="panel === 'project' || !blueprint" />
         <template v-else-if="panel === 'add'">
           <label class="vr-form-field">
@@ -448,7 +497,7 @@ watch(nodes, items => {
         </template>
         <template v-else>
           <VButton v-if="selectedStage && selected !== start && blueprint.session === 'per-stage'" size="small" severity="secondary" :label="t('factory.flow.setStart')" data-testid="factory-set-start" @click="changeStart" />
-          <BlueprintInspector :blueprint="blueprint" :state-id="selected" :exit-index="exitIndex" />
+          <BlueprintInspector :blueprint="blueprint" :library="library" :state-id="selected" :exit-index="exitIndex" />
         </template>
       </aside>
     </div>
@@ -459,7 +508,7 @@ watch(nodes, items => {
 .editor { container-type: inline-size; display: flex; flex-direction: column; flex: 1; min-height: 0; gap: var(--vr-space-2); font-size: var(--vr-font-size-sm); }
 header, .navigation, .zoom { display: flex; gap: var(--vr-space-2); align-items: center; }
 header { flex-wrap: wrap; }
-.navigation { flex-wrap: wrap; flex: 1 1 19rem; min-width: 0; }
+.navigation { flex-wrap: wrap; flex: 1 1 24rem; min-width: 0; }
 .current { min-width: 0; overflow-wrap: anywhere; }
 .picker { flex: 1; min-width: 0; max-width: 22rem; }
 .zoom { margin-left: auto; }
@@ -468,13 +517,13 @@ header { flex-wrap: wrap; }
 @container (max-width: 900px) { .canvas { flex-direction: column; } }
 .empty { position: absolute; inset: 0; display: grid; place-content: center; padding: var(--vr-space-3); text-align: center; pointer-events: none; color: var(--vr-color-text-muted); }
 .board { position: relative; flex: 1; min-width: 0; min-height: 0; background: radial-gradient(var(--vr-color-border) 1px, transparent 1px) var(--vr-color-canvas) 0 0 / 18px 18px; }
-.node { width: 214px; min-height: 78px; box-sizing: border-box; padding: var(--vr-space-3); display: grid; align-content: center; gap: var(--vr-space-1); cursor: pointer; border: 1px solid var(--vr-color-border); border-left: 4px solid var(--vr-color-text-muted); border-radius: var(--vr-radius-md); background: var(--vr-color-surface); font-size: var(--vr-font-size-base); overflow-wrap: anywhere; }
-.node.human { border-left-color: var(--vr-status-feedback); }
-.node.end { border-left-color: var(--vr-status-live); }
+.node { width: 214px; min-height: 78px; box-sizing: border-box; padding: var(--vr-space-3); display: grid; align-content: center; gap: var(--vr-space-1); cursor: pointer; border: 1px solid var(--vr-color-border); border-radius: var(--vr-radius-md); background: var(--vr-color-surface); font-size: var(--vr-font-size-base); overflow-wrap: anywhere; }
 .node.selected { border-color: var(--vr-status-running); outline: 1px solid var(--vr-status-running); }
 .board :deep(.vue-flow__node:focus-visible) .node { outline: 3px solid var(--vr-color-focus); }
 .board :deep(.vue-flow__edge:focus-visible .vue-flow__edge-path) { stroke: var(--vr-color-focus) !important; stroke-width: 4 !important; }
-.board :deep(.vue-flow__edges:has(.vue-flow__edge.selected)) { z-index: 2 !important; }
+.board :deep(.vue-flow__nodes) { z-index: 3; }
+.board :deep(.vue-flow__handle.add) { display: grid; place-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--vr-status-running); color: var(--vr-color-surface); }
+.board :deep(.vue-flow__handle.add::after) { content: '+'; font-size: var(--vr-font-size-base); font-weight: bold; line-height: 1; }
 .board :deep(.vue-flow__edge:is(:hover, .selected, :focus-visible) .vue-flow__edgeupdater) {
   fill: var(--vr-color-surface);
   stroke: var(--vr-status-running);
@@ -487,14 +536,18 @@ aside { display: flex; flex-direction: column; flex: 0 0 clamp(320px, 32%, 420px
 aside:only-child { flex: 1; }
 aside > * { flex-shrink: 0; }
 .node.running { border-color: var(--vr-status-live); }
-.fold, .reopen { display: none; }
+.collapsed aside { display: none; }
+.fold { position: sticky; top: 0; z-index: 1; width: 100%; background: var(--vr-color-surface); --p-button-text-secondary-color: var(--vr-color-text); }
 @container (max-width: 740px) {
-  .workspace { position: relative; flex-direction: column; }
-  aside { flex: 0 0 66%; border-left: none; border-top: 1px solid var(--vr-color-border); padding: 0 var(--vr-space-2) var(--vr-space-3); background: var(--vr-color-surface); border-radius: var(--vr-radius-md) var(--vr-radius-md) 0 0; }
-  .fold, .reopen { display: flex; }
-  .collapsed aside { display: none; }
-  .reopen { position: absolute; bottom: var(--vr-space-2); align-self: center; z-index: 1; }
-  .fold { width: 100%; --p-button-text-secondary-color: var(--vr-color-text); }
-
+  header, .navigation, .zoom { gap: var(--vr-space-1); }
+  .navigation { flex-basis: 100%; }
+  .workspace { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .canvas { display: contents; }
+  .board { grid-area: 2 / 1; }
+  aside:not(:only-child) { grid-area: 2 / 1; z-index: 1; justify-self: end; width: min(100%, 22rem); padding-top: 0; background: var(--vr-color-surface); }
+  aside:only-child { grid-row: 1 / -1; }
+}
+@container (max-width: 460px) {
+  .zoom > :not(:last-child) { display: none; }
 }
 </style>

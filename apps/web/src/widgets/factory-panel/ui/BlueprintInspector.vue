@@ -6,7 +6,7 @@ import { eventNames, type Blueprint, type BlueprintEvent, type Gate } from '../m
 import BlueprintCondition from './BlueprintCondition.vue';
 import BlueprintStage from './BlueprintStage.vue';
 
-const props = defineProps<{ blueprint: Blueprint; stateId: string | null; exitIndex?: number | null }>();
+const props = defineProps<{ blueprint: Blueprint; library: Blueprint['stages']; stateId: string | null; exitIndex?: number | null }>();
 const states = computed(() => props.blueprint.states.map(item => item.id));
 const stages = computed(() => props.blueprint.stages.map(item => item.id));
 const state = computed(() => props.blueprint.states.find(item => item.id === props.stateId));
@@ -88,7 +88,7 @@ function removeEvent(item: BlueprintEvent) {
         <VSelect :model-value="gate.when ? 'when' : gate.skip ? 'skip' : 'always'" :aria-label="t('factory.inspector.gate')"
           :options="gateOptions" option-label="label" option-value="value" @update:model-value="gateMode(gate, $event)" />
       </label>
-      <BlueprintCondition v-if="gateCondition" :condition="gateCondition" :stages="stages" />
+      <BlueprintCondition v-if="gateCondition" :condition="gateCondition" :stages="stages" :reports="blueprint.stages" :library="library" />
     </template>
     <template v-if="stateId === null">
       <VSelect :model-value="event && blueprint.events.indexOf(event)" :options="eventOptions" option-label="label" option-value="value"
@@ -127,6 +127,7 @@ function removeEvent(item: BlueprintEvent) {
       </template>
     </template>
     <BlueprintStage v-if="activeStage" :key="activeStage.id"
+      :reports="blueprint.stages" :library="library"
       :stage="activeStage" :stages="stages" :states="states" :exit-index="exitIndex" :single="blueprint.session !== 'per-stage'" />
   </div>
 </template>

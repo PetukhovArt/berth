@@ -10,6 +10,7 @@ export const factory = {
     estimate: 'Оценка стоимости {cost}',
   },
   flow: {
+    redo: 'Повторить',
     scratch: 'Начать с нуля',
     library: 'Этапы',
     gate: 'Согласование',
@@ -78,6 +79,8 @@ export const factory = {
     copy: 'Взять роль и схему отчёта из шага',
   },
   inspector: {
+    matches: 'Значения для перехода',
+    custom: 'Ввести вручную',
     description: 'Описание состояния',
     role: 'Роль',
     agent: 'Агент для этого шага',

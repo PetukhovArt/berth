@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added mouse controls for Factory branches, retry limits and fallback transitions.
+- Added Redo in the Factory editor and separate undo steps for connection, movement and property changes.
 - Added a blank Factory canvas with a library of steps to drag into a new workflow.
 - Added drag handles to reconnect or detach Factory transitions, including approval and rejection paths.
 - Added a creation source to new sessions and to the JSON output of `berth sessions`.
@@ -20,6 +22,8 @@
 - Fixed Factory resubmitting resolved rules when approving a batch.
 - Fixed approved and rejected Factory rules staying in the Inbox.
 - Fixed the Factory editor blocking deletion of linked steps. Undo restores removed steps and their connections.
+- Fixed overlapping Factory connection handles when a transition skips a step.
+- Fixed the Factory inspector hiding newly dropped steps on narrow screens.
 
 ## 0.31.0 (2026-12-28)
 

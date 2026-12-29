@@ -2,10 +2,11 @@
 import { computed, ref, watch } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { VButton, VMessage, VSelect } from '../../../shared/ui/kit';
+import { reportOptions } from '../model/blueprintReports';
 import { teamGate } from '../model/blueprintGraph';
-import type { Blueprint, When } from '../model/blueprint';
+import type { Blueprint, Stage, When } from '../model/blueprint';
 
-const props = defineProps<{ blueprint: Blueprint; start: string; teamReview?: boolean }>();
+const props = defineProps<{ blueprint: Blueprint; library: Stage[]; start: string; teamReview?: boolean }>();
 const emit = defineEmits<{ visit: [id: string] }>();
 const trace = ref<string[]>([]);
 const reports = ref<Record<string, Record<string, string>>>({});
@@ -23,11 +24,12 @@ const fields = computed(() => {
   const active = stage.value;
   const values = new Map<string, Set<string>>();
   if (!active) return values;
+  const fields = reportOptions(active, props.library, props.blueprint.stages);
   function collect(condition?: When, source?: string) {
     if (!condition || (condition.stage ?? source) !== active?.id) return;
     if (collector.value && ['status', collector.value.field].includes(condition.field)) return;
-    const options = values.get(condition.field) ?? new Set<string>();
-    for (const value of condition.in) options.add(value);
+    const options = values.get(condition.field) ?? fields.get(condition.field) ?? new Set<string>();
+    for (const value of condition.in) if (value) options.add(value);
     values.set(condition.field, options);
   }
   for (const item of props.blueprint.stages) for (const exit of item.exits) collect(exit.when, item.id);
@@ -48,7 +50,8 @@ function report() {
 function matches(when: When, source?: string) {
   const key = when.stage ?? source;
   const data = key === stage.value?.id ? report() : key && reports.value[key];
-  return !!data && when.in.includes(data[when.field] ?? '');
+  const value = data && data[when.field];
+  return !!value && when.in.includes(value);
 }
 function teamState(id: string) {
   return teamGate(props.blueprint, id, props.teamReview);
