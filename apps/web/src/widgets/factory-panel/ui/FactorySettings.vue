@@ -73,7 +73,7 @@ async function show(id: string) {
     <VMessage v-if="error" severity="error">{{ error }}</VMessage>
     <div v-if="pendingRules.length" class="pending-bar" data-testid="factory-pending-banner">
       <span>{{ t('factory.control.pendingBanner', { count: pendingRules.length }) }}</span>
-      <VButton size="small" :label="t('factory.control.approveAll', { count: pendingRules.length })" :loading="busy" data-testid="factory-approve-all" @click="approveAllPending" />
+      <VButton size="small" :label="t('factory.control.approveAll', { count: pendingRules.length })" :loading="busy" :disabled="busy || loading" data-testid="factory-approve-all" @click="approveAllPending" />
     </div>
     <VMessage v-if="overlap" severity="warn">{{ t('factory.control.overlap') }}</VMessage>
     <p v-if="loaded && !factoryRows.length" class="empty" data-testid="factory-settings-empty">{{ t('factory.control.emptyProjects') }}</p>

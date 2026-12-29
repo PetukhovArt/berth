@@ -15,6 +15,8 @@
 - Fixed session search missing ended sessions, full session names in work items and sessions outside the selected workspace.
 - Fixed project names getting clipped in the one-line-per-project tab layout.
 - Fixed Claude tool indexes appearing as chat replies after context compaction.
+- Fixed Factory resubmitting resolved rules when approving a batch.
+- Fixed approved and rejected Factory rules staying in the Inbox.
 
 ## 0.31.0 (2026-12-28)
 

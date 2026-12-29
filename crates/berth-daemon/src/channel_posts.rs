@@ -170,6 +170,12 @@ pub fn resolve_answer(options: &[String], content: &str) -> Option<(String, Stri
         .map(|option| (number.to_string(), option.clone()))
 }
 
+fn rule_decision(channel: &str, options: &[String], token: &str) -> bool {
+    channel == crate::hub_rules::RULES_CHANNEL
+        && options == APPROVAL_OPTIONS
+        && matches!(token, "allow" | "deny")
+}
+
 fn owner_reply(events: &[Event], seq: i64, owner: &str, options: &[String]) -> Option<Reply> {
     let seq = seq.to_string();
     events
@@ -182,6 +188,13 @@ fn owner_reply(events: &[Event], seq: i64, owner: &str, options: &[String]) -> O
                     .any(|t| t.len() == 2 && t[0] == EVENT_TAG && t[1] == seq)
         })
         .find_map(|e| {
+            if rule_decision(&e.channel, options, &e.content) {
+                return Some(Reply {
+                    token: e.content.clone(),
+                    text: e.content.clone(),
+                    by: e.author_name.clone(),
+                });
+            }
             resolve_answer(options, &e.content).map(|(token, text)| Reply {
                 token,
                 text,
@@ -478,6 +491,12 @@ impl Daemon {
         let Some(reply) = waiting_reply(hub, owner, &p).await else {
             return;
         };
+        if rule_decision(&p.channel, &p.options, &reply.token) {
+            forget_pending(&self.store, key, &p.channel, p.seq);
+            let content = format!("{} answered the rule request", reply.by);
+            publish_settled(hub, &p, &reply, &content).await;
+            return;
+        }
         match self.settle_proposal(hub, key, &p, &reply).await {
             Ok(true) => return,
             Ok(false) => {}

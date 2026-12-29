@@ -474,6 +474,47 @@ reaction:
     }
 
     #[tokio::test]
+    async fn factory_answers_close_rule_requests_in_the_inbox_and_pending_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_hub, embedded) = test_hub(dir.path(), "embedded").await;
+        let hubs = RuleHubs {
+            embedded: Ok(embedded.clone()),
+            team: None,
+        };
+        let daemon = test_daemon();
+        seed_projects(&daemon, &["p"]);
+        seed_worktree(&daemon, "p", "w", "/tmp", true);
+        seed_agent(&daemon, "a-1", "w", None);
+        let store = &daemon.store;
+        let owner = embedded.me().await.unwrap().id;
+        for (name, allow) in [("accepted", true), ("rejected", false)] {
+            let published = apply_in(
+                store,
+                &hubs,
+                &mention_rule(name, "personal"),
+                Some(AgentId("a-1".into())),
+            )
+            .await
+            .unwrap();
+            let published: Value = serde_json::from_str(&published).unwrap();
+            let rule = published["rule"]["id"].as_str().unwrap();
+            assert_eq!(open_questions_in(store, &hubs).await.unwrap().len(), 1);
+            answer_approval_in(&hubs, HUB_PERSONAL, rule, allow)
+                .await
+                .unwrap();
+            assert!(open_questions_in(store, &hubs).await.unwrap().is_empty());
+            let pending = load_pending(store, embedded_hub::KEY)
+                .unwrap()
+                .pop()
+                .unwrap();
+            daemon
+                .settle_posted(&embedded, &owner, embedded_hub::KEY, pending)
+                .await;
+            assert!(load_pending(store, embedded_hub::KEY).unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
     async fn an_open_card_of_a_work_item_is_in_the_inbox_and_takes_a_free_text_answer() {
         let dir = tempfile::tempdir().unwrap();
         let (_hub, embedded) = test_hub(dir.path(), "embedded").await;

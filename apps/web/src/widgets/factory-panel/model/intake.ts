@@ -3,8 +3,11 @@ import { hasBackend, invoke } from '../../../bridge';
 import { parseCanvases, type CanvasRule } from '../../../entities/rule';
 import { call, describeError, onRulesChanged, useBerth } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
+import { approvePending, isWaiting, pendingApprovals, type Approval } from './approvals';
 import type { Blueprint, Exit } from './blueprint';
 
+const approving = ref(false);
+const sentApprovals = ref<Approval[]>([]);
 export const selectedProject = ref('');
 
 type Role = { state: string; role: string; exits?: Exit[]; from_gates?: string[] };
@@ -139,20 +142,24 @@ async function hub(request: Parameters<typeof call>[0]) {
   return reply.Hub.json;
 }
 
-async function loadIntakes(projectWorkspaces: string[], repos: Record<string, string>) {
+async function personalRules() {
   const canvas = parseCanvases(await hub({ ListRuleCanvas: { workspace: null } }))?.personal;
   if (!canvas) throw new Error(t('factory.control.unavailable'));
+  return canvas.rules;
+}
+
+async function loadIntakes(projectWorkspaces: string[], repos: Record<string, string>) {
+  const rules = await personalRules();
   const stages = new Map<string, Coordinator>();
-  for (const rule of canvas.rules) {
+  for (const rule of rules) {
     const ast = rule.ast as IntakeAst | null;
     const source = ast?.trigger?.source?.blueprint;
     if (!source || ast?.trigger?.on !== 'work_item.entered') continue;
     const agent = ast.reaction?.steps?.find(step => step.run_agent)?.run_agent;
     if (agent?.project) stages.set(source.revision, { project: agent.project, base: agent.base });
   }
-  const entries = canvas.rules.flatMap(rule => readIntake(rule, stages) ?? []);
-  const pendingRules = canvas.rules.filter(rule => rule.waiting !== null || rule.status === 'pending');
-  const legacy = canvas.rules.some(rule => {
+  const entries = rules.flatMap(rule => readIntake(rule, stages) ?? []);
+  const legacy = rules.some(rule => {
     const ast = rule.ast as IntakeAst | null;
     return rule.status === 'live' && ast?.trigger?.on === 'tracker.issue_taken' && !ast.trigger.source?.blueprint;
   });
@@ -179,7 +186,7 @@ async function loadIntakes(projectWorkspaces: string[], repos: Record<string, st
       setup = { profiles: {}, blueprints: [], detectedTrackers: {} };
     }
   }
-  return { rules: canvas.rules, entries, pendingRules, bindings, legacy, setup };
+  return { rules, entries, bindings, legacy, setup };
 }
 
 export function useIntakes() {
@@ -240,7 +247,7 @@ export function useIntakes() {
 
   const loaded = computed(() => state.value !== undefined);
   const blueprints = computed(() => state.value?.setup.blueprints ?? []);
-  const pendingRules = computed(() => state.value?.pendingRules ?? []);
+  const pendingRules = computed(() => pendingApprovals(state.value?.rules ?? [], sentApprovals.value));
 
   async function refresh() {
     const mine = ++generation;
@@ -253,6 +260,9 @@ export function useIntakes() {
       const next = await loadIntakes(workspaces, repos);
       if (mine !== generation) return;
       state.value = next;
+      if (!approving.value) {
+        sentApprovals.value = sentApprovals.value.filter(item => next.rules.some(rule => isWaiting(rule, item)));
+      }
       error.value = '';
     } catch (reason) {
       if (mine === generation) {
@@ -283,19 +293,26 @@ export function useIntakes() {
     }
   }
 
+  let rulesChanged = false;
+
   async function approveAllPending() {
-    if (busy.value || !pendingRules.value.length) return;
+    if (busy.value || approving.value || loading.value || !pendingRules.value.length) return;
+    approving.value = true;
     busy.value = true;
     try {
-      for (const rule of pendingRules.value) {
-        await hub({ AnswerRuleApproval: { hub: 'personal', rule: rule.id, allow: true } });
-      }
-      await refresh();
-      error.value = '';
+      await approvePending(pendingRules.value, sentApprovals.value, personalRules, async rule => {
+        await hub({ AnswerRuleApproval: { hub: 'personal', rule, allow: true } });
+      }, async () => {
+        do {
+          rulesChanged = false;
+          await refresh();
+        } while (rulesChanged);
+      }, rule => t('host.daemon.ruleNotWaiting', { rule }));
     } catch (reason) {
       error.value = describeError(reason);
     } finally {
       busy.value = false;
+      approving.value = false;
     }
   }
 
@@ -460,8 +477,11 @@ export function useIntakes() {
       error.value = t('factory.control.unavailable');
     }
   }, { immediate: true });
-  const unsubscribe = onRulesChanged(() => { if (!busy.value) void refresh(); });
+  const unsubscribe = onRulesChanged(() => {
+    rulesChanged = true;
+    if (!busy.value) void refresh();
+  });
   onScopeDispose(() => { generation++; unsubscribe(); });
   const overlap = computed(() => !!state.value?.legacy || rows.value.some(row => row.problem === t('factory.control.overlap')));
-  return { rows, loaded, blueprints, pendingRules, busy, loading, error, overlap, refresh, toggle, approveAllPending, configureProject, removeFromFactory };
+  return { rows, loaded, blueprints, pendingRules, busy: computed(() => busy.value || approving.value), loading, error, overlap, refresh, toggle, approveAllPending, configureProject, removeFromFactory };
 }
