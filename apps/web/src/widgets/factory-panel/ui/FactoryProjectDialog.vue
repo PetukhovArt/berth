@@ -8,6 +8,7 @@ import { formatTrackerRef, formatTrackerSpec, type DiscoveredBlueprint, type Fac
 import { provideProjectScope } from '../model/project-scope';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import BlueprintEditor from './BlueprintEditor.vue';
+import { blankBlueprint } from '../model/blueprintPalette';
 import { useFactory } from '../model/factory';
 import { entryState, graphProblem, sharedReviewer, unreachable } from '../model/blueprintGraph';
 
@@ -80,14 +81,23 @@ const harnessOptions = [
   { label: 'Grok', value: 'grok' },
 ];
 
+const custom = computed(() => form.blueprint?.name === 'custom');
 const blueprintOptions = computed(() => props.blueprints.map(bp => ({
   label: [bp.name, bp.profile, bp.revision?.slice(0, 8)].filter(Boolean).join(' · '),
   value: bp.path,
 })));
 const baseline = shallowRef<FactoryProjectConfig>();
+const library = computed(() => {
+  const available = props.blueprints.filter(bp => !bp.snapshot && bp.profile === form.profile);
+  const source = available.find(bp => bp.path === form.blueprintPath) ?? available[0] ?? props.blueprints.find(bp => !bp.snapshot);
+  const stages = source?.blueprint.stages ?? [];
+  const matching = stages.filter(stage => stage.id.startsWith('lite-') === (form.profile === 'lite'));
+  return matching.length ? matching : stages;
+});
 const installed = computed(() => baseline.value?.revision && baseline.value.blueprint);
 const dirty = computed(() => JSON.stringify(form) !== JSON.stringify(baseline.value));
 const problem = computed(() => form.blueprint ? graphProblem(form.blueprint, form.teamReview, machine.value) : t('factory.editor.missing'));
+const visibleProblem = computed(() => custom.value && !form.blueprint?.states.length ? '' : problem.value);
 const orphan = computed(() => {
   const graph = form.blueprint;
   if (!graph) return;
@@ -164,6 +174,7 @@ function chooseBlueprint(bp?: DiscoveredBlueprint) {
 
 function chooseProfile(profile: FactoryProjectConfig['profile']) {
   form.profile = profile;
+  if (custom.value) return;
   chooseBlueprint(props.blueprints.find(bp => bp.profile === profile && !bp.snapshot));
 }
 
@@ -181,7 +192,7 @@ function fillForm(row: FactoryRow) {
   form.mirrorComments = row.binding?.mirror?.comments ?? false;
   form.revision = row.entry?.source.revision;
   if (form.revision) chooseBlueprint(props.blueprints.find(bp => bp.snapshot && bp.revision === form.revision));
-  else chooseProfile(row.profile);
+  else chooseBlueprint(props.blueprints.find(bp => bp.profile === row.profile && !bp.snapshot));
   form.profile = row.profile;
   form.harness = row.entry?.coordinator.harness ?? 'codex';
   form.model = row.entry?.coordinator.model ?? '';
@@ -228,7 +239,7 @@ function submit() {
     </div>
     <p v-if="installed && dirty" class="hint">{{ t('factory.flow.saveForLive') }}</p>
     <VMessage v-if="mode === 'live' && liveFailure" severity="error">{{ liveFailure }}</VMessage>
-    <BlueprintEditor v-if="visible && editingRow" :key="editingRow.id" :blueprint="mode === 'live' ? baseline?.blueprint : form.blueprint" :profile="mode === 'live' && baseline ? baseline.profile : form.profile" :mode="mode" :revision="baseline?.revision" :items="liveItems" :live-error="!!liveFailure" :team-review="form.teamReview" :inert="busy">
+    <BlueprintEditor v-if="visible && editingRow" :key="editingRow.id" :blueprint="mode === 'live' ? baseline?.blueprint : form.blueprint" :profile="mode === 'live' && baseline ? baseline.profile : form.profile" :mode="mode" :revision="baseline?.revision" :items="liveItems" :live-error="!!liveFailure" :team-review="form.teamReview" :inert="busy" :library="library" @scratch="form.blueprint = blankBlueprint()">
     <div class="config-form">
       <label v-if="adding" class="vr-form-field">
         <span>{{ t('factory.preview.projects') }}</span>
@@ -256,7 +267,7 @@ function submit() {
       </div>
       <label class="vr-form-field">
         <span>{{ t('factory.preview.blueprint') }}</span>
-        <VSelect :model-value="form.blueprintPath" :options="blueprintOptions" option-label="label" option-value="value" data-testid="factory-config-blueprint" @update:model-value="chooseBlueprint(blueprints.find(bp => bp.path === $event))" />
+        <VSelect :key="String(custom)" :model-value="custom ? null : form.blueprintPath" :placeholder="custom ? t('factory.flow.blank') : undefined" :options="blueprintOptions" option-label="label" option-value="value" data-testid="factory-config-blueprint" @update:model-value="chooseBlueprint(blueprints.find(bp => bp.path === $event))" />
       </label>
       <label v-if="form.blueprint" class="vr-form-field">
         <span>{{ t('factory.flow.execution') }}</span>
@@ -297,7 +308,7 @@ function submit() {
     </div>
     </BlueprintEditor>
     <template v-if="mode === 'edit'">
-    <VMessage v-if="problem || error" class="problem" severity="error">{{ problem || error }}</VMessage>
+    <VMessage v-if="visibleProblem || error" class="problem" severity="error">{{ visibleProblem || error }}</VMessage>
     <VMessage v-else-if="orphan" class="problem" severity="warn">{{ t('factory.editor.orphan', { name: orphan }) }}</VMessage>
     <VMessage v-else-if="conflict" class="problem" severity="warn">{{ t('factory.flow.conflict', { name: conflict }) }}</VMessage>
     <details v-if="changes.length && baseline" class="diff" data-testid="factory-diff">

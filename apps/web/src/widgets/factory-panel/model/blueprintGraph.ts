@@ -56,6 +56,7 @@ export function teamGate(graph: Blueprint, id: string, teamReview?: boolean) {
 export function graphProblem(graph: Blueprint, teamReview?: boolean, machine?: string | null): string {
   if (!graph.events.some(event => event.on === 'ticket.taken' && event.to)) return t('factory.editor.intake');
   const states = new Set(graph.states.map(state => state.id));
+  const canClose = graph.states.some(state => state.id === 'closed' && state.kind === 'end');
   const deterministic = graph.session === 'per-stage';
   let sharedMachine: string | undefined;
   const paths = new Map<string, string[]>();
@@ -83,6 +84,7 @@ export function graphProblem(graph: Blueprint, teamReview?: boolean, machine?: s
       if (exit.rounds != null && (!Number.isInteger(exit.rounds) || exit.rounds < 1 || exit.rounds > 4294967295)) return t('factory.editor.rounds', { name: stage.id });
       if (!exit.ask && !exit.stay && !states.has(exit.to ?? '')) return t('factory.editor.target', { name: stage.id });
       const fallback = exit['x-berth']?.on_exhausted;
+      if (!canClose && (exit.ask || (exit.rounds && !fallback))) return t('factory.editor.needClosed', { name: stage.id });
       if (deterministic && fallback) {
         if (!states.has(fallback) || fallback === stage.state || fallback === exit.to) return t('factory.editor.target', { name: stage.id });
         targets.push(fallback);
@@ -117,22 +119,6 @@ export function graphProblem(graph: Blueprint, teamReview?: boolean, machine?: s
     if (name) return t('factory.editor.cycle', { name });
   }
   return '';
-}
-
-export function referencedBy(graph: Blueprint, id: string) {
-  const stage = graph.stages.find(item => item.state === id)?.id;
-  for (const item of graph.stages) {
-    if (item.state === id) continue;
-    if (stage && (item.inputs.includes(stage) || item.readers?.includes(stage))) return item.id;
-    if (item.exits.some(exit => exit.to === id || exit['x-berth']?.on_exhausted === id || (stage && exit.when?.stage === stage)
-      || (id === 'closed' && (exit.ask || exit.rounds)))) return item.id;
-  }
-  for (const gate of graph.gates) {
-    if (gate.state === id) continue;
-    if (gate.approve === id || gate.reject === id
-      || (stage && (gate.shows.includes(stage) || gate.skip?.stage === stage || gate.when?.stage === stage))) return gate.state;
-  }
-  return graph.events.find(event => event.to === id || event.in?.includes(id) || (stage && event.stage === stage))?.on;
 }
 
 export function addState(graph: Blueprint, id: string, kind: State['kind'], source?: Stage) {
