@@ -33,7 +33,7 @@ pub static PROFILE: Profile = Profile {
         prompt_on_resume: true,
         suggestion_scan: true,
         own_checkpoints: true,
-        post_guidance_on_start: false,
+        cli_guidance_on_start: false,
         trust_dir: trust::trust_dir,
     }),
     history: Some(History {
@@ -115,18 +115,6 @@ pub const HOOKS: Hooks = Hooks {
     cli_events: &[],
 };
 
-pub const CLAUDE_WORKTREE_GUIDANCE: &str = "[berth] This session runs inside berth, which \
-manages this project's git worktrees. When the user asks you to work in a worktree (\"do this in a \
-worktree\", \"in a new worktree\", \"branch this off in its own checkout\"), do not use the \
-EnterWorktree tool and do not run `git worktree add` yourself. Run this shell command instead, \
-exactly once:\n\n  berth worktree <name>\n\nwhere <name> is the branch name the user gave, or a \
-short kebab-case name for the task (`berth worktree` with no name invents one; `--base <ref>` picks \
-the start point). berth creates the worktree, associates this session with it, and relocates the \
-session into it once your current turn ends. So when the command succeeds, end your turn at once: \
-tell the user in one line that the session is moving into the worktree, and make no further tool \
-calls or edits — you will be resumed inside the worktree with a prompt to carry on there. If the \
-command fails, report the error and carry on in the current checkout.";
-
 pub fn pr_system_prompt(pr_url: &str) -> String {
     format!(
         "[berth] This session was created from the OPEN PRS row for {pr_url}. All work in this \
@@ -196,17 +184,10 @@ fn args(launch: &Launch) -> Vec<String> {
 }
 
 pub fn system_prompt(extra: Option<&str>) -> String {
-    [
-        CLAUDE_WORKTREE_GUIDANCE,
-        crate::sibling::CLAUDE_SPAWN_GUIDANCE,
-        crate::enter_project::CLAUDE_ENTER_GUIDANCE,
-        crate::self_end::CLAUDE_END_GUIDANCE,
-    ]
-    .into_iter()
-    .chain(crate::channel_posts::post_guidance())
-    .chain(extra)
-    .collect::<Vec<_>>()
-    .join("\n\n")
+    std::iter::once(crate::guidance::cli_guidance())
+        .chain(extra)
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 fn role_answer(

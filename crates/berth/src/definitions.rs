@@ -34,13 +34,25 @@ fn short(value: &Value) -> &str {
     &text[..text.len().min(12)]
 }
 
-pub fn run_apply(file: &Path) -> Result<()> {
+pub fn run_apply(file: &Path, json: bool) -> Result<()> {
     let definition = read_definition(file)?;
     let published = hub_reply(ClientRequest::ApplyDefinition {
         req_id: ONE_SHOT_REQ_ID,
         definition_json: serde_json::to_string(&definition)?,
         agent: crate::channel::own_agent(),
     })?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "ok": true,
+                "name": definition.name,
+                "scope": definition.scope,
+                "result": published,
+            }))?
+        );
+        return Ok(());
+    }
     if let Some(waits) = waits_for_owner(&published) {
         println!("{waits}");
         return Ok(());
@@ -59,12 +71,22 @@ fn waits_for_owner(reply: &Value) -> Option<String> {
     reply["waits"].as_str().map(berth_core::host_text::plain)
 }
 
-pub fn run_list() -> Result<()> {
+pub fn run_list(json: bool) -> Result<()> {
     let listed = hub_reply(ClientRequest::ListDefinitions {
         req_id: ONE_SHOT_REQ_ID,
         project: None,
     })?;
     let listed = listed.as_array().cloned().unwrap_or_default();
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "ok": true,
+                "definitions": listed,
+            }))?
+        );
+        return Ok(());
+    }
     if listed.is_empty() {
         println!("no Definitions: publish one with `berth definitions apply <file>`, or fetch with `berth store sync`");
     }
@@ -88,13 +110,25 @@ pub fn run_list() -> Result<()> {
     Ok(())
 }
 
-pub fn run_rm(scope: String, name: String) -> Result<()> {
+pub fn run_rm(scope: String, name: String, json: bool) -> Result<()> {
     let deleted = hub_reply(ClientRequest::DeleteDefinition {
         req_id: ONE_SHOT_REQ_ID,
         scope: scope.clone(),
         name: name.clone(),
         agent: crate::channel::own_agent(),
     })?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "ok": true,
+                "scope": scope,
+                "name": name,
+                "result": deleted,
+            }))?
+        );
+        return Ok(());
+    }
     if let Some(waits) = waits_for_owner(&deleted) {
         println!("{waits}");
         return Ok(());
@@ -103,15 +137,29 @@ pub fn run_rm(scope: String, name: String) -> Result<()> {
     Ok(())
 }
 
-pub fn run_check(file: &Path) -> Result<()> {
+pub fn run_check(file: &Path, json: bool) -> Result<()> {
     let definition = read_definition(file)?;
+    let version = &definitions::definition_version(&definition)[..12];
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": true,
+                "file": file.display().to_string(),
+                "name": definition.name,
+                "scope": definition.scope,
+                "harness": definition.harness,
+                "version": version,
+            })
+        );
+        return Ok(());
+    }
     println!(
-        "{}: Definition `{}` is valid, {} on `{}`, version {}",
+        "{}: Definition `{}` is valid, {} on `{}`, version {version}",
         file.display(),
         definition.name,
         definition.scope,
-        definition.harness,
-        &definitions::definition_version(&definition)[..12]
+        definition.harness
     );
     Ok(())
 }

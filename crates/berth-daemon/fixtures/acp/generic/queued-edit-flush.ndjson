@@ -5,7 +5,7 @@
 {"type":"expect_outbound","label":"session/new","frame":{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"<workspace>","mcpServers":[]}}}
 {"type":"emit_inbound","label":"session/new","frame":{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s-1"}}}
 {"type":"berth","call":{"call":"prompt","args":{"text":"first"}}}
-{"type":"expect_outbound","label":"session/prompt","frame":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"s-1","prompt":[{"type":"text","text":"first"}]}}}
+{"type":"expect_outbound","label":"session/prompt","frame":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"s-1","prompt":[{"type":"text","text":"first"},{"type":"text","text":"<any>"}]}}}
 {"type":"berth","call":{"call":"prompt","args":{"text":"second draft"}}}
 {"type":"berth","call":{"call":"prompt","args":{"text":"dropped"}}}
 {"type":"berth","call":{"call":"prompt","args":{"text":"third"}}}

@@ -14,7 +14,7 @@ Use the [product vision](https://github.com/PetukhovArt/berth/wiki/VISION.md) to
 
 ## Documentation and releases
 
-- Keep details in `docs/`. Document new commands in `docs/cli.md` and settings in `docs/configuration.md` in the same commit.
+- Keep details in `docs/`. Regenerate `docs/cli.md` with `BERTH_DOCS_BLESS=1 cargo test -p berth cli_docs_match_code` and update `docs/configuration.md` for new settings in the same commit.
 - Add one line per user-visible change under `## Unreleased` in `CHANGELOG.md`. Sort by `Added`, `Changed`, `Fixed`, `Removed`. Prefix Windows-only entries with `Windows: `.
 - Bump the version manually only when the user explicitly requests an extra release.
 

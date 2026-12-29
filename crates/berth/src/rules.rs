@@ -175,8 +175,22 @@ fn short(version: &Value) -> &str {
     &text[..text.len().min(12)]
 }
 
-pub fn run_apply(file: &Path) -> Result<()> {
-    publish(&read_rule(file)?)
+pub fn run_apply(file: &Path, json: bool) -> Result<()> {
+    let rule = read_rule(file)?;
+    let published = publish_value(&rule)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({ "ok": true, "result": published }))?
+        );
+    } else {
+        print_published(&rule, &published);
+    }
+    Ok(())
+}
+
+pub fn publish_json(rule: &Rule) -> Result<Value> {
+    publish_value(rule)
 }
 
 pub fn publish(rule: &Rule) -> Result<()> {
@@ -184,11 +198,20 @@ pub fn publish(rule: &Rule) -> Result<()> {
 }
 
 pub fn publish_version(rule: &Rule) -> Result<bool> {
-    let published = hub_reply(ClientRequest::ApplyRule {
+    let published = publish_value(rule)?;
+    print_published(rule, &published);
+    Ok(!published["approval"].is_object())
+}
+
+fn publish_value(rule: &Rule) -> Result<Value> {
+    hub_reply(ClientRequest::ApplyRule {
         req_id: ONE_SHOT_REQ_ID,
         rule_json: serde_json::to_string(rule)?,
         agent: crate::channel::own_agent(),
-    })?;
+    })
+}
+
+fn print_published(rule: &Rule, published: &Value) {
     let stored = &published["rule"];
     let id = stored["id"].as_str().unwrap_or_default();
     let version = short(&stored["version"]);
@@ -207,7 +230,6 @@ pub fn publish_version(rule: &Rule) -> Result<bool> {
             rule.name
         );
     }
-    Ok(!published["approval"].is_object())
 }
 
 pub fn published_rules() -> Result<Vec<Value>> {
@@ -217,8 +239,15 @@ pub fn published_rules() -> Result<Vec<Value>> {
     serde_json::from_value(rows).context("invalid rule inventory")
 }
 
-pub fn run_list() -> Result<()> {
+pub fn run_list(json: bool) -> Result<()> {
     let rules = published_rules()?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({ "ok": true, "rules": rules }))?
+        );
+        return Ok(());
+    }
     if rules.is_empty() {
         println!("no rules: publish one with `berth rules apply <file>`");
     }
@@ -244,52 +273,71 @@ pub fn run_list() -> Result<()> {
     Ok(())
 }
 
-pub fn run_rm(id: String) -> Result<()> {
+pub fn run_rm(id: String, json: bool) -> Result<()> {
     hub_reply(ClientRequest::DeleteRule {
         req_id: ONE_SHOT_REQ_ID,
         id: id.clone(),
     })?;
-    println!("deleted rule {id}");
+    if json {
+        println!("{}", json!({ "ok": true, "deleted": id }));
+    } else {
+        println!("deleted rule {id}");
+    }
     Ok(())
 }
 
-pub fn run_retry(key: String) -> Result<()> {
+pub fn run_retry(key: String, json: bool) -> Result<()> {
     let reply = hub_reply(ClientRequest::RetryWorkItem {
         req_id: ONE_SHOT_REQ_ID,
         key: key.clone(),
     })?;
-    println!(
-        "{key}: run {} failed, its stage runs again",
-        reply["retried"].as_str().unwrap_or_default()
-    );
+    if json {
+        println!(
+            "{}",
+            json!({ "ok": true, "key": key, "retried": reply["retried"] })
+        );
+    } else {
+        println!(
+            "{key}: run {} failed, its stage runs again",
+            reply["retried"].as_str().unwrap_or_default()
+        );
+    }
     Ok(())
 }
 
-pub fn run_decide(key: String, text: String) -> Result<()> {
+pub fn run_decide(key: String, text: String, json: bool) -> Result<()> {
     hub_reply(ClientRequest::DecideWorkItem {
         req_id: ONE_SHOT_REQ_ID,
         key: key.clone(),
         text,
     })?;
-    println!("{key}: the decision is in its log");
+    if json {
+        println!("{}", json!({ "ok": true, "key": key }));
+    } else {
+        println!("{key}: the decision is in its log");
+    }
     Ok(())
 }
 
-pub fn run_tell(key: String, text: String) -> Result<()> {
-    hub_reply(ClientRequest::TellWorkItemStage {
+pub fn run_tell(key: String, text: String, json: bool) -> Result<()> {
+    let reply = hub_reply(ClientRequest::TellWorkItemStage {
         req_id: ONE_SHOT_REQ_ID,
         key: key.clone(),
         text,
         agent: crate::channel::own_agent(),
     })?;
-    println!("{key}: sent to its live stage");
+    if json {
+        println!("{}", json!({ "ok": true, "key": key, "result": reply }));
+    } else {
+        println!("{key}: sent to its live stage");
+    }
     Ok(())
 }
 
-pub fn run_propose(key: String, answer: String) -> Result<()> {
+pub fn run_propose(key: String, answer: String, json: bool) -> Result<()> {
     let agent = crate::channel::own_agent().with_context(|| {
         format!(
-            "{} is not set: `berth rules propose` works from inside the coordinator's session",
+            "{} is not set: `berth factory propose` works from inside the coordinator's session",
             berth_core::env::AGENT_ID
         )
     })?;
@@ -299,12 +347,30 @@ pub fn run_propose(key: String, answer: String) -> Result<()> {
         answer,
         agent,
     })?;
-    println!("{key}: the answer waits for the owner's confirmation in its Channel");
+    if json {
+        println!("{}", json!({ "ok": true, "key": key }));
+    } else {
+        println!("{key}: the answer waits for the owner's confirmation in its Channel");
+    }
     Ok(())
 }
 
-pub fn run_check(file: &Path) -> Result<()> {
+pub fn run_check(file: &Path, json: bool) -> Result<()> {
     let rule = read_rule(file)?;
+    if json {
+        println!(
+            "{}",
+            json!({
+                "ok": true,
+                "file": file.display().to_string(),
+                "name": rule.name,
+                "scope": rule.scope,
+                "on": rule.trigger.on,
+                "steps": rule.reaction.step_count(),
+            })
+        );
+        return Ok(());
+    }
     println!(
         "{}: rule `{}` is valid, {} on `{}`, {} step{}",
         file.display(),

@@ -392,7 +392,7 @@ impl Store {
         let rule = run.rule.name.as_str();
         work_items::run_failed(&self.db, item, &run.id, rule, reason)?;
         let text =
-            format!("Rule `{rule}` failed: {reason}. Retry with `berth rules retry {item}`.");
+            format!("Rule `{rule}` failed: {reason}. Retry with `berth factory retry {item}`.");
         let message = Message {
             channel: item,
             kind: KIND_MESSAGE,

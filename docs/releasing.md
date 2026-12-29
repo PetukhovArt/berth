@@ -91,7 +91,7 @@ credentials while the repository is private.
 ## After a release
 
 Upgrading while a daemon is running is safe: sessions keep running on the old binary until someone runs
-`berth kill`. `berth upgrade` says so, and refuses to replace a local `cargo build` unless passed
+`berth daemon stop`. `berth upgrade` says so, and refuses to replace a local `cargo build` unless passed
 `--force`. It installs the version `latest.json` names, so the CLI and the desktop app stay on one
 version.
 

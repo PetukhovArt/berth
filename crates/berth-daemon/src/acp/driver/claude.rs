@@ -32,6 +32,10 @@ impl Driver for Claude {
         true
     }
 
+    fn has_native_guidance(&self) -> bool {
+        true
+    }
+
     fn open(&self, provider: &AcpProvider, cwd: &Path, host: Arc<dyn Host>) -> Result<Wire> {
         let mut translator = ClaudeTranslator::new(
             provider.command.clone(),

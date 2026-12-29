@@ -24,14 +24,27 @@ fn read_webhook(file: &Path) -> Result<Webhook> {
     })
 }
 
-pub fn run_check(file: &Path) -> Result<()> {
+pub fn run_check(file: &Path, json: bool) -> Result<()> {
     let webhook = read_webhook(file)?;
+    let version = &webhooks::webhook_version(&webhook)[..12];
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": true,
+                "file": file.display().to_string(),
+                "name": webhook.name,
+                "auth": format!("{:?}", webhook.auth_mode),
+                "version": version,
+            })
+        );
+        return Ok(());
+    }
     println!(
-        "{}: Webhook `{}` is valid, auth `{:?}`, version {}",
+        "{}: Webhook `{}` is valid, auth `{:?}`, version {version}",
         file.display(),
         webhook.name,
-        webhook.auth_mode,
-        &webhooks::webhook_version(&webhook)[..12]
+        webhook.auth_mode
     );
     Ok(())
 }

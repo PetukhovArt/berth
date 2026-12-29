@@ -216,12 +216,17 @@ pub fn run_entry(
     kind: EntryKind,
     content: String,
     options: Vec<String>,
+    json: bool,
 ) -> Result<()> {
     runtime()?.block_on(async {
         let doc = post_entry(channel, kind, content, options).await?;
-        match doc["note"].as_str() {
-            Some(note) => println!("{note}"),
-            None => println!("{}", serde_json::to_string_pretty(&doc)?),
+        if json {
+            println!("{}", serde_json::to_string_pretty(&doc)?);
+        } else {
+            match doc["note"].as_str() {
+                Some(note) => println!("{note}"),
+                None => println!("{}", serde_json::to_string_pretty(&doc)?),
+            }
         }
         Ok(())
     })

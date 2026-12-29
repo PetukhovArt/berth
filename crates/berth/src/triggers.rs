@@ -74,7 +74,7 @@ async fn call(request: ClientRequest) -> Result<ServerEvent> {
     }
 }
 
-async fn create(trigger: NewTrigger) -> Result<()> {
+async fn create(trigger: NewTrigger, json: bool) -> Result<()> {
     let event = call(ClientRequest::CreateTrigger {
         req_id: ONE_SHOT_REQ_ID,
         trigger,
@@ -87,6 +87,9 @@ async fn create(trigger: NewTrigger) -> Result<()> {
         bail!("unexpected reply");
     };
     let mut out = json!({ "id": trigger.id.0, "name": trigger.name });
+    if json {
+        out["ok"] = Value::Bool(true);
+    }
     if let Some(secret) = secret {
         out["secret"] = Value::String(secret);
         out["path"] = Value::String(format!("/hooks/{}", trigger.id.0));
@@ -107,6 +110,7 @@ pub fn run_schedule(
     delay: Duration,
     every: Option<Duration>,
     args: TriggerTargetArgs,
+    json: bool,
 ) -> Result<()> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
     let trigger = NewTrigger {
@@ -118,27 +122,35 @@ pub fn run_schedule(
         target: target(args)?,
         prompt,
     };
-    runtime()?.block_on(create(trigger))
+    runtime()?.block_on(create(trigger, json))
 }
 
-pub fn run_webhook(prompt: String, name: Option<String>, args: TriggerTargetArgs) -> Result<()> {
+pub fn run_webhook(
+    prompt: String,
+    name: Option<String>,
+    args: TriggerTargetArgs,
+    json: bool,
+) -> Result<()> {
     let trigger = NewTrigger {
         name: name_of(&prompt, name),
         when: TriggerWhen::Webhook,
         target: target(args)?,
         prompt,
     };
-    runtime()?.block_on(create(trigger))
+    runtime()?.block_on(create(trigger, json))
 }
 
-pub fn run_triggers(remove: Option<String>) -> Result<()> {
+pub fn run_triggers(remove: Option<String>, json: bool) -> Result<()> {
     runtime()?.block_on(async {
         if let Some(id) = remove {
             call(ClientRequest::DeleteTrigger {
                 req_id: ONE_SHOT_REQ_ID,
-                id: TriggerId(id),
+                id: TriggerId(id.clone()),
             })
             .await?;
+            if json {
+                println!("{}", json!({ "ok": true, "removed": id }));
+            }
             return Ok(());
         }
         let ServerEvent::Triggers { triggers, .. } = call(ClientRequest::ListTriggers {
@@ -160,7 +172,14 @@ pub fn run_triggers(remove: Option<String>) -> Result<()> {
                 })
             })
             .collect();
-        println!("{}", serde_json::to_string_pretty(&rows)?);
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({ "ok": true, "triggers": rows }))?
+            );
+        } else {
+            println!("{}", serde_json::to_string_pretty(&rows)?);
+        }
         Ok(())
     })
 }

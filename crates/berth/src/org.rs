@@ -47,12 +47,23 @@ pub fn run_propose(file: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-pub fn run_apply(id: String, file: Option<&Path>) -> Result<()> {
+pub fn run_apply(id: String, file: Option<&Path>, json: bool) -> Result<()> {
     let view = hub_reply(ClientRequest::ApplyOrgProposal {
         req_id: ONE_SHOT_REQ_ID,
         id: id.clone(),
         edited_changes_json: file.map(read_changes).transpose()?,
     })?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "ok": true,
+                "id": id,
+                "view": view,
+            }))?
+        );
+        return Ok(());
+    }
     println!("applied proposal {id}");
     if view["namespaces"].as_array().is_some_and(Vec::is_empty) {
         eprintln!(

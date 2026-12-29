@@ -40,7 +40,7 @@ fn starter_manifest(name: &str) -> String {
     )
 }
 
-pub fn run_new(dir: &Path, name: Option<String>) -> Result<()> {
+pub fn run_new(dir: &Path, name: Option<String>, json: bool) -> Result<()> {
     let name = match name {
         Some(name) => name,
         None => folder_name(dir)?,
@@ -68,11 +68,22 @@ pub fn run_new(dir: &Path, name: Option<String>) -> Result<()> {
         .with_context(|| format!("cannot write {}", manifest_path.display()))?;
     std::fs::write(&index_path, html)
         .with_context(|| format!("cannot write {}", index_path.display()))?;
-    println!(
-        "started App `{name}` in {}: edit {INDEX_FILE}, list the permissions it uses in {MANIFEST_FILE}, then run `berth apps check {}`",
-        dir.display(),
-        dir.display()
-    );
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": true,
+                "name": name,
+                "dir": dir.display().to_string(),
+            })
+        );
+    } else {
+        println!(
+            "started App `{name}` in {}: edit {INDEX_FILE}, list the permissions it uses in {MANIFEST_FILE}, then run `berth apps check {}`",
+            dir.display(),
+            dir.display()
+        );
+    }
     Ok(())
 }
 
@@ -138,20 +149,35 @@ fn read_app(dir: &Path) -> Result<(AppManifest, String, Option<String>)> {
     Ok((manifest, html, base))
 }
 
-pub fn run_check(dir: &Path) -> Result<()> {
+pub fn run_check(dir: &Path, json: bool) -> Result<()> {
     let (manifest, html, _) = read_app(dir)?;
+    let version = &apps::app_version(&manifest, &html)[..12];
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": true,
+                "dir": dir.display().to_string(),
+                "name": manifest.name,
+                "scope": manifest.scope,
+                "bridge": manifest.bridge,
+                "permissions": manifest.permissions,
+                "version": version,
+            })
+        );
+        return Ok(());
+    }
     let permissions = if manifest.permissions.is_empty() {
         "no permissions".to_owned()
     } else {
         manifest.permissions.join(", ")
     };
     println!(
-        "{}: App `{}` is valid, {} on App Bridge {}, {permissions}, version {}",
+        "{}: App `{}` is valid, {} on App Bridge {}, {permissions}, version {version}",
         dir.display(),
         manifest.name,
         manifest.scope,
-        manifest.bridge,
-        &apps::app_version(&manifest, &html)[..12]
+        manifest.bridge
     );
     Ok(())
 }
@@ -173,7 +199,7 @@ fn change(change: &AppChange) -> Result<Value> {
     })
 }
 
-pub fn run_publish(dir: &Path) -> Result<()> {
+pub fn run_publish(dir: &Path, json: bool) -> Result<()> {
     let (manifest, html, base) = read_app(dir)?;
     let name = manifest.name.clone();
     let scope = manifest.scope.to_string();
@@ -182,6 +208,18 @@ pub fn run_publish(dir: &Path) -> Result<()> {
         html,
         base,
     })?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "ok": true,
+                "name": name,
+                "scope": scope,
+                "result": published,
+            }))?
+        );
+        return Ok(());
+    }
     if let Some(waits) = waits_for_owner(&published) {
         println!("{waits}");
         return Ok(());
@@ -194,12 +232,22 @@ pub fn run_publish(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn run_list() -> Result<()> {
+pub fn run_list(json: bool) -> Result<()> {
     let listed = hub_reply(ClientRequest::ListApps {
         req_id: ONE_SHOT_REQ_ID,
         workspace: None,
     })?;
     let listed = listed.as_array().cloned().unwrap_or_default();
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "ok": true,
+                "apps": listed,
+            }))?
+        );
+        return Ok(());
+    }
     if listed.is_empty() {
         println!("no Apps: publish one with `berth apps publish <dir>`, or fetch with `berth store sync`");
     }
@@ -238,13 +286,25 @@ pub fn run_list() -> Result<()> {
     Ok(())
 }
 
-pub fn run_rm(scope: String, name: String) -> Result<()> {
+pub fn run_rm(scope: String, name: String, json: bool) -> Result<()> {
     let parsed: Scope = serde_json::from_value(Value::String(scope.clone()))
         .map_err(|_| anyhow!("scope `{scope}` is not `personal`, `workspace:<id>` or `org`"))?;
     let deleted = change(&AppChange::Delete {
         scope: parsed,
         name: name.clone(),
     })?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "ok": true,
+                "scope": scope,
+                "name": name,
+                "result": deleted,
+            }))?
+        );
+        return Ok(());
+    }
     if let Some(waits) = waits_for_owner(&deleted) {
         println!("{waits}");
         return Ok(());
@@ -253,8 +313,19 @@ pub fn run_rm(scope: String, name: String) -> Result<()> {
     Ok(())
 }
 
-pub fn run_fork(name: String) -> Result<()> {
+pub fn run_fork(name: String, json: bool) -> Result<()> {
     let forked = change(&AppChange::Fork { name: name.clone() })?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "ok": true,
+                "name": name,
+                "result": forked,
+            }))?
+        );
+        return Ok(());
+    }
     if let Some(waits) = waits_for_owner(&forked) {
         println!("{waits}");
         return Ok(());
@@ -266,12 +337,23 @@ pub fn run_fork(name: String) -> Result<()> {
     Ok(())
 }
 
-pub fn run_rebase(name: String) -> Result<()> {
+pub fn run_rebase(name: String, json: bool) -> Result<()> {
     let rebased = change(&AppChange::Rebase { name: name.clone() })?;
     if let Some(folder) = rebased["conflicts"].as_str() {
         bail!(
             "the default App and your fork of `{name}` both changed the same lines; nothing was saved. The marked {INDEX_FILE} is in {folder}, beside {BASE_FILE} and default.html"
         );
+    }
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "ok": true,
+                "name": name,
+                "result": rebased,
+            }))?
+        );
+        return Ok(());
     }
     if let Some(waits) = waits_for_owner(&rebased) {
         println!("{waits}");

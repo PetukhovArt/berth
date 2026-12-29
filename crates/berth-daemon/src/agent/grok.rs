@@ -2,7 +2,6 @@ use super::setup::{HookFormat, Mcp, McpFormat, Setup, AGENTS_SKILLS};
 use super::{
     no_args, no_role, CatalogProfile, HookContext, Hooks, Launch, Limits, Profile, Terminal,
 };
-use crate::channel_posts::post_guidance;
 use crate::hooks::{installer, AUTO_TITLE_INSTRUCTION};
 use crate::launch;
 use anyhow::Result;
@@ -32,7 +31,7 @@ pub static PROFILE: Profile = Profile {
         prompt_on_resume: false,
         suggestion_scan: false,
         own_checkpoints: false,
-        post_guidance_on_start: false,
+        cli_guidance_on_start: false,
         trust_dir: super::no_trust,
     }),
     history: None,
@@ -105,7 +104,7 @@ fn args(launch: &Launch) -> Vec<String> {
     }
     let rules = [
         (!launch.resumed()).then_some(AUTO_TITLE_INSTRUCTION),
-        post_guidance(),
+        Some(crate::guidance::cli_guidance()),
     ]
     .into_iter()
     .flatten()

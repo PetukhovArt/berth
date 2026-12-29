@@ -163,7 +163,18 @@ fn chat_send_submits_the_message() {
     assert_eq!(sent["submitted"], true);
     assert_eq!(sent["bytes"], "/jig next prompt".len());
     wait_for_reply(root, agent, "/jig next prompt");
-    assert!(cli(root).arg("kill").output().unwrap().status.success());
+    let ended = run(root, &["end", agent, "--json"]);
+    assert_eq!(ended["ok"], true);
+    assert_eq!(ended["ended"], true);
+    let listed = run(root, &["sessions", "--all"]);
+    assert!(listed["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["id"] == agent && s["ended"] == true));
+    let stopped = run(root, &["daemon", "stop", "--json"]);
+    assert_eq!(stopped["ok"], true);
+    assert_eq!(stopped["stopped"], true);
 }
 
 #[test]

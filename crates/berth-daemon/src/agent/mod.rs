@@ -71,9 +71,7 @@ pub struct Terminal {
     pub prompt_on_resume: bool,
     pub suggestion_scan: bool,
     pub own_checkpoints: bool,
-    /// Gets the Channel posting note from the SessionStart hook, having no
-    /// system prompt flag of its own to carry it.
-    pub post_guidance_on_start: bool,
+    pub cli_guidance_on_start: bool,
     /// Lets an unattended role run start in a folder the CLI has not seen,
     /// where it would otherwise stop at its trust prompt.
     pub trust_dir: fn(&Path) -> Result<()>,
@@ -255,7 +253,6 @@ impl Terminal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use claude::CLAUDE_WORKTREE_GUIDANCE;
 
     fn plain<'a>() -> Launch<'a> {
         Launch {
@@ -299,14 +296,7 @@ mod tests {
             .map(|s| s.to_string())
             .chain([
                 "--append-system-prompt".to_string(),
-                [
-                    CLAUDE_WORKTREE_GUIDANCE,
-                    crate::sibling::CLAUDE_SPAWN_GUIDANCE,
-                    crate::enter_project::CLAUDE_ENTER_GUIDANCE,
-                    crate::self_end::CLAUDE_END_GUIDANCE,
-                    crate::channel_posts::POST_GUIDANCE,
-                ]
-                .join("\n\n"),
+                crate::guidance::CLI_GUIDANCE.to_string(),
             ])
             .collect()
     }
@@ -400,7 +390,7 @@ mod tests {
         let rules = format!(
             "{}\n\n{}",
             crate::hooks::AUTO_TITLE_INSTRUCTION,
-            crate::channel_posts::POST_GUIDANCE
+            crate::guidance::CLI_GUIDANCE
         );
         assert_eq!(
             spawn(
@@ -440,7 +430,7 @@ mod tests {
                     "sid-5".to_string(),
                     "--always-approve".to_string(),
                     "--rules".to_string(),
-                    crate::channel_posts::POST_GUIDANCE.to_string()
+                    crate::guidance::CLI_GUIDANCE.to_string()
                 ],
                 true
             )
@@ -588,9 +578,7 @@ mod tests {
             .map(|pair| pair[1].as_str())
             .collect::<Vec<_>>();
         assert_eq!(prompts.len(), 1, "Claude gets one composed system prompt");
-        assert!(prompts[0].contains(CLAUDE_WORKTREE_GUIDANCE));
-        assert!(prompts[0].contains(crate::sibling::CLAUDE_SPAWN_GUIDANCE));
-        assert!(prompts[0].contains(crate::self_end::CLAUDE_END_GUIDANCE));
+        assert!(prompts[0].contains(crate::guidance::CLI_GUIDANCE));
         assert!(prompts[0].contains("All work in this session must be scoped"));
         assert!(prompts[0].contains(pr_url));
     }

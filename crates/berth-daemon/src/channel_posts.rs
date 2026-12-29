@@ -18,18 +18,6 @@ use crate::registry::Daemon;
 use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
 
-pub const POST_GUIDANCE: &str = "[berth] When you need the person on this task, post to its \
-Channel: `berth post --kind question <text>` (add `--option <answer>` per choice) or `berth post \
---kind approval <text>`. It does not block you: the answer arrives later as a new prompt. When \
-the task is done, run `berth post --kind result <text>`. Do not post a summary each turn: berth \
-posts one.";
-
-pub fn post_guidance() -> Option<&'static str> {
-    let unit_test_ignores_own_config = cfg!(test);
-    (unit_test_ignores_own_config || crate::config::Config::load().channels)
-        .then_some(POST_GUIDANCE)
-}
-
 pub const POST_TAG: &str = "post";
 const FALLBACK_POLL: Duration = Duration::from_secs(15);
 const FREE_TEXT_MAX_CHARS: usize = 4000;

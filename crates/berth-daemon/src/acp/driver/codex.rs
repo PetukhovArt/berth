@@ -48,6 +48,10 @@ impl Driver for Codex {
         true
     }
 
+    fn has_native_guidance(&self) -> bool {
+        true
+    }
+
     fn open(&self, provider: &AcpProvider, cwd: &Path, host: Arc<dyn Host>) -> Result<Wire> {
         let mut translator = CodexTranslator::new(
             provider.command.clone(),
@@ -311,9 +315,12 @@ impl CodexTranslator {
             "approvalPolicy": approval,
             "sandbox": sandbox,
         });
-        if let Some(instructions) = &self.instructions {
-            params["developerInstructions"] = json!(instructions);
-        }
+        let guidance = crate::guidance::cli_guidance();
+        let instructions = match &self.instructions {
+            Some(extra) => format!("{extra}\n\n{guidance}"),
+            None => guidance.to_string(),
+        };
+        params["developerInstructions"] = json!(instructions);
         params
     }
 
@@ -1115,5 +1122,19 @@ mod tests {
             .filter_map(|c| c["value"].as_str())
             .collect();
         assert_eq!(values, vec!["low", "medium"]);
+    }
+
+    #[test]
+    fn thread_params_include_cli_guidance_and_preserve_extra_instructions() {
+        let mut t = CodexTranslator::new("codex".into(), Vec::new(), PathBuf::from("."));
+        assert_eq!(
+            t.thread_params()["developerInstructions"],
+            json!(crate::guidance::CLI_GUIDANCE)
+        );
+        t.instructions = Some("Role rules".into());
+        assert_eq!(
+            t.thread_params()["developerInstructions"],
+            json!(format!("Role rules\n\n{}", crate::guidance::CLI_GUIDANCE))
+        );
     }
 }

@@ -24,7 +24,7 @@ fn install_url() -> String {
 /// Printed whenever a daemon from an older binary is left running: the only
 /// way onto the new code is a restart, and a restart takes the sessions.
 pub(crate) const KILL_HINT: &str =
-    "      run 'berth kill' to restart onto the new binary (stops all sessions).";
+    "      run 'berth daemon stop' to restart onto the new binary (stops all sessions).";
 
 fn manifest_version() -> Result<String> {
     let url = format!("https://github.com/{REPO}/releases/latest/download/latest.json");
@@ -66,21 +66,43 @@ fn system_tool(name: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-pub fn run_upgrade(force: bool) -> Result<()> {
+struct UpgradeOutcome {
+    version: Option<String>,
+    updated: bool,
+    path: Option<PathBuf>,
+}
+
+pub fn run_upgrade(force: bool, json: bool) -> Result<()> {
     // The runtime dir is already the 0700 auth boundary; staging the script
     // there keeps it out of a world-writable /tmp before we execute it.
     berth_daemon::lifecycle::ensure_runtime_dir()?;
-    install_release(&berth_core::paths::runtime_dir(), force)?;
-    finish_daemon_handoff();
+    let outcome = install_release(&berth_core::paths::runtime_dir(), force, json)?;
+    let daemon = finish_daemon_handoff(json);
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": true,
+                "version": outcome.version,
+                "updated": outcome.updated,
+                "path": outcome.path.map(|p| p.display().to_string()),
+                "daemon": daemon,
+            })
+        );
+    }
     Ok(())
 }
 
 #[cfg(unix)]
-fn install_release(staging_dir: &Path, force: bool) -> Result<()> {
+fn install_release(staging_dir: &Path, force: bool, json: bool) -> Result<UpgradeOutcome> {
     let version = match manifest_version() {
         Ok(version) => Some(version),
         Err(error) => {
-            println!("note: {error:#}; installing the latest release");
+            if json {
+                eprintln!("note: {error:#}; installing the latest release");
+            } else {
+                println!("note: {error:#}; installing the latest release");
+            }
             None
         }
     };
@@ -90,36 +112,58 @@ fn install_release(staging_dir: &Path, force: bool) -> Result<()> {
         force,
         version.as_deref(),
         dev_build(),
-    )
+        json,
+    )?;
+    Ok(UpgradeOutcome {
+        version,
+        updated: true,
+        path: None,
+    })
 }
 
 #[cfg(windows)]
-fn install_release(staging_dir: &Path, force: bool) -> Result<()> {
+fn install_release(staging_dir: &Path, force: bool, json: bool) -> Result<UpgradeOutcome> {
     refuse_dev_build(force, dev_build())?;
     let version = manifest_version()?;
     if version == env!("CARGO_PKG_VERSION") && !force {
-        println!("berth {version} is already installed");
-        return Ok(());
+        if !json {
+            println!("berth {version} is already installed");
+        }
+        return Ok(UpgradeOutcome {
+            version: Some(version),
+            updated: false,
+            path: None,
+        });
     }
     let exe = std::env::current_exe().context("locate the running berth.exe")?;
     let exe = berth_core::paths::canonical_or_raw(&exe);
     let dir = staging_dir.join(format!("upgrade-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
-    let swapped = download_and_swap(&version, &dir, &exe);
+    let swapped = download_and_swap(&version, &dir, &exe, json);
     let _ = std::fs::remove_dir_all(&dir);
     swapped?;
-    println!("installed berth {version} to {}", exe.display());
-    Ok(())
+    if !json {
+        println!("installed berth {version} to {}", exe.display());
+    }
+    Ok(UpgradeOutcome {
+        version: Some(version),
+        updated: true,
+        path: Some(exe),
+    })
 }
 
 #[cfg(windows)]
-fn download_and_swap(version: &str, dir: &Path, exe: &Path) -> Result<()> {
+fn download_and_swap(version: &str, dir: &Path, exe: &Path, json: bool) -> Result<()> {
     let url = format!(
         "https://github.com/{REPO}/releases/download/v{version}/berth-x86_64-pc-windows-msvc.zip"
     );
     let zip = dir.join("berth.zip");
-    println!("downloading {url}");
+    if json {
+        eprintln!("downloading {url}");
+    } else {
+        println!("downloading {url}");
+    }
     let status = Command::new(system_tool("curl"))
         .args(["-fsSL", &url, "-o"])
         .arg(&zip)
@@ -172,31 +216,42 @@ fn refuse_dev_build(force: bool, running: Option<PathBuf>) -> Result<()> {
 /// the next launch spawns the new binary; live sessions would die with the
 /// daemon, so that restart stays the user's call. Never fails the upgrade:
 /// the install already succeeded.
-fn finish_daemon_handoff() {
+fn finish_daemon_handoff(json: bool) -> &'static str {
     use crate::client::IdleShutdown;
     match crate::client::run_shutdown_if_idle() {
-        Ok(IdleShutdown::NoDaemon) => {}
+        Ok(IdleShutdown::NoDaemon) => "no_daemon",
         Ok(IdleShutdown::ShutDown) => {
-            println!(
-                "old daemon had no live sessions — shut it down; \
-                 the new binary starts on the next launch"
-            );
+            if !json {
+                println!(
+                    "old daemon had no live sessions — shut it down; \
+                     the new binary starts on the next launch"
+                );
+            }
+            "shut_down"
         }
         Ok(IdleShutdown::SessionsLive { count }) => {
-            let plural = if count == 1 { "" } else { "s" };
-            println!("note: the old daemon is still running with {count} live session{plural}.");
-            println!("{KILL_HINT}");
+            if !json {
+                let plural = if count == 1 { "" } else { "s" };
+                println!(
+                    "note: the old daemon is still running with {count} live session{plural}."
+                );
+                println!("{KILL_HINT}");
+            }
+            "sessions_live"
         }
         Ok(IdleShutdown::Skewed) | Err(_) => {
-            println!("note: a daemon from a previous version may still be running.");
-            println!("{KILL_HINT}");
+            if !json {
+                println!("note: a daemon from a previous version may still be running.");
+                println!("{KILL_HINT}");
+            }
+            "skewed"
         }
     }
 }
 
 #[cfg(all(test, unix))]
 fn upgrade_with(url: &str, staging_dir: &Path, force: bool) -> Result<()> {
-    install_with(url, staging_dir, force, None, dev_build())
+    install_with(url, staging_dir, force, None, dev_build(), false)
 }
 
 #[cfg(unix)]
@@ -206,6 +261,7 @@ fn install_with(
     force: bool,
     version: Option<&str>,
     running: Option<PathBuf>,
+    json: bool,
 ) -> Result<()> {
     refuse_dev_build(force, running)?;
 
@@ -215,6 +271,9 @@ fn install_with(
     // running" note — finish_daemon_handoff owns that messaging here.
     let mut command = Command::new("sh");
     command.arg(&script).env("BERTH_UPGRADE_HANDOFF", "1");
+    if json {
+        command.stdout(std::process::Stdio::from(std::io::stderr()));
+    }
     if let Some(version) = version {
         command.env("BERTH_VERSION", version);
     }
@@ -403,7 +462,8 @@ mod tests {
             &format!("#!/bin/sh\n: > '{}'\n", marker.display()),
         );
 
-        let err = install_with(&url_of(&script), tmp.path(), false, None, build).unwrap_err();
+        let err =
+            install_with(&url_of(&script), tmp.path(), false, None, build, false).unwrap_err();
         assert!(err.to_string().contains("local cargo build"), "{err}");
         assert!(
             !marker.exists(),

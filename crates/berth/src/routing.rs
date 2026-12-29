@@ -18,7 +18,7 @@ async fn ask(request: ClientRequest) -> Result<ServerEvent> {
             Some(event) if event.request_id() == Some(ONE_SHOT_REQ_ID) => return Ok(event),
             Some(_) => continue,
             None => bail!(
-                "the daemon closed the connection; it may predate this command, and `berth kill` restarts it"
+                "the daemon closed the connection; it may predate this command, and `berth daemon stop` restarts it"
             ),
         }
     }

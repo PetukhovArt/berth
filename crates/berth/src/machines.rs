@@ -84,8 +84,12 @@ pub fn run_list(json: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn run_check() -> Result<()> {
+pub fn run_check(json: bool) -> Result<()> {
     let listed = machines()?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&listed)?);
+        return Ok(());
+    }
     let this = &listed["this"];
     let labels: Vec<&str> = this["labels"]
         .as_array()

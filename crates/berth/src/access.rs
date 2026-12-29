@@ -125,18 +125,30 @@ async fn change_on(hub: &str, change: &ModelChange) -> Result<()> {
     Ok(())
 }
 
-pub fn run_set(scope: &str, words: &[String]) -> Result<()> {
+pub fn run_set(scope: &str, words: &[String], json: bool) -> Result<()> {
     let parsed: PolicyScope = serde_json::from_value(Value::String(scope.to_owned()))?;
     let kinds = kinds_of(words)?;
     runtime()?.block_on(async {
         let (hub, target) = target_hub().await?;
         let change = ModelChange::SetPolicy(AccessPolicy {
             scope: parsed,
-            kinds,
+            kinds: kinds.clone(),
             default_account: default_account_of(&target, scope),
         });
         change_on(&hub, &change).await?;
-        println!("set the Model Access of {scope} on the {hub} hub");
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "ok": true,
+                    "scope": scope,
+                    "hub": hub,
+                    "kinds": kinds,
+                })
+            );
+        } else {
+            println!("set the Model Access of {scope} on the {hub} hub");
+        }
         Ok(())
     })
 }
@@ -177,7 +189,7 @@ fn secret_from_stdin() -> Result<String> {
     Ok(secret)
 }
 
-pub fn run_account_add(new: NewAccount) -> Result<()> {
+pub fn run_account_add(new: NewAccount, json: bool) -> Result<()> {
     let rates: ModelRates = new
         .rates
         .iter()
@@ -215,12 +227,19 @@ pub fn run_account_add(new: NewAccount) -> Result<()> {
             },
         )
         .await?;
-        println!("added the Model Account {} on the {hub} hub", new.name);
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({ "ok": true, "account": new.name, "hub": hub })
+            );
+        } else {
+            println!("added the Model Account {} on the {hub} hub", new.name);
+        }
         Ok(())
     })
 }
 
-pub fn run_account_rotate(name: &str) -> Result<()> {
+pub fn run_account_rotate(name: &str, json: bool) -> Result<()> {
     let secret = secret_from_stdin()?;
     runtime()?.block_on(async {
         let (hub, _) = target_hub().await?;
@@ -232,12 +251,19 @@ pub fn run_account_rotate(name: &str) -> Result<()> {
             },
         )
         .await?;
-        println!("replaced the secret of {name} on the {hub} hub");
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({ "ok": true, "account": name, "hub": hub })
+            );
+        } else {
+            println!("replaced the secret of {name} on the {hub} hub");
+        }
         Ok(())
     })
 }
 
-pub fn run_account_rm(name: &str) -> Result<()> {
+pub fn run_account_rm(name: &str, json: bool) -> Result<()> {
     runtime()?.block_on(async {
         let (hub, _) = target_hub().await?;
         change_on(
@@ -247,7 +273,14 @@ pub fn run_account_rm(name: &str) -> Result<()> {
             },
         )
         .await?;
-        println!("removed the Model Account {name} from the {hub} hub");
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({ "ok": true, "account": name, "hub": hub })
+            );
+        } else {
+            println!("removed the Model Account {name} from the {hub} hub");
+        }
         Ok(())
     })
 }

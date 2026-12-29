@@ -9,14 +9,6 @@ use berth_core::{AgentId, AgentStatus, SessionRef};
 use crate::registry::Daemon;
 use crate::status::HookEvent;
 
-pub const CLAUDE_END_GUIDANCE: &str = "[berth] When the user asks you to end, close or kill this \
-session or its agents (\"kill session\", \"end session\", \"закрой сессию\", \"закрой агентов\"), run \
-this shell command exactly once:\n\n  berth end-session\n\nberth ends this session once your current \
-turn ends and moves it to Ended in the Sessions tree, where opening it resumes the conversation; \
-later it moves to the Archive. It ends only this session, never another one. Run it only when the user asks. When the command succeeds, end your \
-turn at once with a one-line goodbye, passing on any warning it printed, and make no further tool \
-calls. If it fails, report the error.";
-
 pub(crate) const TRANSCRIPT_GRACE: Duration = Duration::from_secs(3);
 
 pub(crate) fn is_turn_end(event: &HookEvent) -> bool {

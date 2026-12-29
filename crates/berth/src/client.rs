@@ -163,13 +163,13 @@ fn version_skew_message(daemon_protocol_version: u32) -> String {
     );
     if daemon_protocol_version > PROTOCOL_VERSION {
         format!(
-            "{header}This client is the older build, so `berth kill` will not fix it — the \
+            "{header}This client is the older build, so `berth daemon stop` will not fix it — the \
              running instance respawns its daemon from its own binary. Install the daemon's \
              build over this one instead (`make install` from that checkout)."
         )
     } else {
         format!(
-            "{header}The daemon is the older build — run `berth kill` and relaunch. That \
+            "{header}The daemon is the older build — run `berth daemon stop` and relaunch. That \
              stops every live session."
         )
     }
@@ -308,7 +308,7 @@ pub enum RenameMode {
 /// Daemon-reported outcomes (renamed, or "already titled" on the non-force
 /// path) both print and exit 0: for the model running this, a declined
 /// auto-title is a settled answer, not a failure to retry.
-async fn rename_current_agent(title: &str, mode: RenameMode) -> Result<()> {
+async fn rename_current_agent(title: &str, mode: RenameMode, json: bool) -> Result<()> {
     let agent_id = current_agent_id("rename")?;
     let Ok(stream) = try_connect().await else {
         bail!("no berth daemon is running — title unchanged");
@@ -323,8 +323,33 @@ async fn rename_current_agent(title: &str, mode: RenameMode) -> Result<()> {
     };
     write_frame(&mut conn.stream, &request).await?;
     match await_reply(&mut conn.stream, req_id).await? {
-        Reply::Ack(_) => println!("session renamed to \"{title}\""),
-        Reply::Error(message) => println!("berth: {message}"),
+        Reply::Ack(_) => {
+            let message = format!("session renamed to \"{title}\"");
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({ "ok": true, "renamed": true, "title": title, "message": message })
+                );
+            } else {
+                println!("{message}");
+            }
+        }
+        Reply::Error(message) => {
+            let already_titled =
+                mode == RenameMode::Auto && message.contains("session already has a title");
+            if already_titled {
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::json!({ "ok": true, "renamed": false, "title": title, "message": message })
+                    );
+                } else {
+                    println!("berth: {message}");
+                }
+            } else {
+                bail!("{message}");
+            }
+        }
     }
     Ok(())
 }
@@ -343,6 +368,7 @@ async fn spawn_sibling_for_current_agent(
     kind: Option<AgentKind>,
     worktree: Option<String>,
     base: Option<String>,
+    json: bool,
 ) -> Result<()> {
     let agent_id = current_agent_id("spawn")?;
     let task = task.trim();
@@ -361,6 +387,7 @@ async fn spawn_sibling_for_current_agent(
             branch => Some(berth_core::SpawnWorktree { branch, base }),
         },
     };
+    let branch = worktree.as_ref().map(|w| w.branch.clone());
     let place = match &worktree {
         Some(w) => format!("the worktree \"{}\"", w.branch),
         None => "this worktree".to_string(),
@@ -381,12 +408,26 @@ async fn spawn_sibling_for_current_agent(
         },
     )
     .await?;
-    await_ack(&mut conn, req_id).await?;
-    let harness = kind.map(|k| format!("{} ", k.as_str())).unwrap_or_default();
-    println!(
-        "started a new {harness}session in {place}; it is working on that task now and \
-         shows in the sessions list. This session is unaffected — carry on."
-    );
+    let created = await_created(&mut conn, req_id).await?;
+    if json {
+        let session = created.map(|entity| match entity {
+            EntityId::Agent(id) => id.0,
+            EntityId::Terminal(id) => id.0,
+            EntityId::Project(id) => id.0,
+            EntityId::Worktree(id) => id.0,
+            EntityId::Workspace(id) => id.0,
+        });
+        println!(
+            "{}",
+            serde_json::json!({ "ok": true, "session": session, "worktree": branch })
+        );
+    } else {
+        let harness = kind.map(|k| format!("{} ", k.as_str())).unwrap_or_default();
+        println!(
+            "started a new {harness}session in {place}; it is working on that task now and \
+             shows in the sessions list. This session is unaffected — carry on."
+        );
+    }
     Ok(())
 }
 
@@ -402,7 +443,11 @@ async fn spawn_sibling_for_current_agent(
 /// very process once the turn ends, and the answer has to be finished by
 /// then. A daemon-side failure is a nonzero exit — the model reports it and
 /// stays put.
-async fn enter_worktree_for_current_agent(name: &str, base: Option<String>) -> Result<()> {
+async fn enter_worktree_for_current_agent(
+    name: &str,
+    base: Option<String>,
+    json: bool,
+) -> Result<()> {
     let agent_id = current_agent_id("worktree")?;
     let branch = match berth_core::branch_name::slugify(name) {
         slug if slug.is_empty() => berth_core::branch_name::random_name(&[]),
@@ -424,12 +469,24 @@ async fn enter_worktree_for_current_agent(name: &str, base: Option<String>) -> R
     )
     .await?;
     let (worktree, outcome) = await_entered(&mut conn, req_id).await?;
-    println!(
-        "worktree \"{}\" is ready at {}",
-        worktree.branch,
-        worktree.path.display()
-    );
-    print_enter_outcome(outcome, "the worktree");
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": true,
+                "branch": worktree.branch,
+                "path": worktree.path.display().to_string(),
+                "outcome": outcome_slug(outcome),
+            })
+        );
+    } else {
+        println!(
+            "worktree \"{}\" is ready at {}",
+            worktree.branch,
+            worktree.path.display()
+        );
+        print_enter_outcome(outcome, "the worktree");
+    }
     Ok(())
 }
 
@@ -438,7 +495,7 @@ async fn enter_worktree_for_current_agent(name: &str, base: Option<String>) -> R
 /// daemon adds the repo to this session's workspace when none does. The
 /// path is resolved here, since the daemon's cwd is not ours. Never spawns
 /// a daemon: no daemon means no session to move.
-async fn enter_project_for_current_agent(path: &str) -> Result<()> {
+async fn enter_project_for_current_agent(path: &str, json: bool) -> Result<()> {
     let agent_id = current_agent_id("enter")?;
     let dir = local_dir(path)?;
     let Ok(stream) = try_connect().await else {
@@ -456,23 +513,35 @@ async fn enter_project_for_current_agent(path: &str) -> Result<()> {
     )
     .await?;
     let (worktree, outcome) = await_entered(&mut conn, req_id).await?;
-    println!(
-        "checkout \"{}\" at {}",
-        worktree.branch,
-        worktree.path.display()
-    );
-    print_enter_outcome(outcome, "that project");
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": true,
+                "branch": worktree.branch,
+                "path": worktree.path.display().to_string(),
+                "outcome": outcome_slug(outcome),
+            })
+        );
+    } else {
+        println!(
+            "checkout \"{}\" at {}",
+            worktree.branch,
+            worktree.path.display()
+        );
+        print_enter_outcome(outcome, "that project");
+    }
     Ok(())
 }
 
-async fn end_current_session() -> Result<()> {
-    let agent_id = current_agent_id("end-session")?;
+async fn end_current_session(json: bool) -> Result<()> {
+    let agent_id = current_agent_id("end")?;
     let Ok(stream) = try_connect().await else {
         bail!("no berth daemon is running — nothing to end");
     };
     let mut conn = handshake(stream).await?;
     let req_id = ONE_SHOT_REQ_ID;
-    let this_session = AgentId(agent_id);
+    let this_session = AgentId(agent_id.clone());
     write_frame(
         &mut conn.stream,
         &ClientRequest::EndSelf {
@@ -483,18 +552,76 @@ async fn end_current_session() -> Result<()> {
     .await?;
     await_ack(&mut conn, req_id).await?;
     write_frame(&mut conn.stream, &ClientRequest::ListTriggers { req_id }).await?;
+    let mut warnings = Vec::new();
     for trigger in await_triggers(&mut conn, req_id).await? {
         if trigger.target == TriggerTarget::Agent(this_session.clone()) {
-            eprintln!(
-                "warning: scheduled prompt \"{}\" targets this session and will stop firing \
-                 once it ends",
+            warnings.push(format!(
+                "scheduled prompt \"{}\" targets this session and will stop firing once it ends",
                 trigger.name
-            );
+            ));
         }
     }
-    println!(
-        "this session ends once the current turn ends and moves to Ended in the Sessions tree, where opening it resumes the conversation; it later moves to the Archive (setting session_archive_after)"
-    );
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": true,
+                "session": agent_id,
+                "mode": "after_turn",
+                "warnings": warnings,
+            })
+        );
+    } else {
+        for warning in warnings {
+            eprintln!("warning: {warning}");
+        }
+        println!(
+            "this session ends once the current turn ends and moves to Ended in the Sessions tree, where opening it resumes the conversation; it later moves to the Archive (setting session_archive_after)"
+        );
+        println!(
+            "Finish now: tell the user in one line that the session is ending (include any warning above), and make no further tool calls."
+        );
+    }
+    Ok(())
+}
+
+async fn end_named_session(query: &str, json: bool) -> Result<()> {
+    if query.trim().is_empty() {
+        bail!("session id, prefix, or name cannot be empty");
+    }
+    let Ok(stream) = try_connect().await else {
+        bail!("no berth daemon is running — nothing to end");
+    };
+    let mut conn = handshake(stream).await?;
+    let snap = crate::sessions::snapshot(&mut conn).await?;
+    let resolved = crate::sessions::resolve_session(&snap.agents, query)?;
+    if crate::channel::own_agent().as_ref() == Some(&resolved.id) {
+        return end_current_session(json).await;
+    }
+    let id = resolved.id.clone();
+    let name = resolved.name.clone();
+    write_frame(
+        &mut conn.stream,
+        &ClientRequest::EndAgent {
+            req_id: ONE_SHOT_REQ_ID,
+            id: id.clone(),
+        },
+    )
+    .await?;
+    await_ack(&mut conn, ONE_SHOT_REQ_ID).await?;
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": true,
+                "session": id.as_str(),
+                "name": name,
+                "ended": true,
+            })
+        );
+    } else {
+        println!("ended session \"{name}\" ({})", id.as_str());
+    }
     Ok(())
 }
 
@@ -545,6 +672,14 @@ async fn await_entered(
 
 /// What this prints is read by the model that ran the command, so the
 /// relocating case spells out how to end the turn.
+fn outcome_slug(outcome: EnterOutcome) -> &'static str {
+    match outcome {
+        EnterOutcome::AlreadyThere => "already_there",
+        EnterOutcome::Relocating => "relocating",
+        EnterOutcome::NextLaunch => "next_launch",
+    }
+}
+
 fn print_enter_outcome(outcome: EnterOutcome, place: &str) {
     match outcome {
         EnterOutcome::AlreadyThere => {
@@ -590,7 +725,7 @@ pub(crate) fn local_dir(path: &str) -> Result<std::path::PathBuf> {
 /// daemon owns the rest: normalizing to the repo toplevel, naming the project
 /// after the directory, rejecting non-repos and duplicates. Spawns a daemon
 /// when none is running.
-async fn add_project(path: &str) -> Result<()> {
+async fn add_project(path: &str, json: bool) -> Result<()> {
     let dir = local_dir(path)?;
     let mut conn = connect_or_spawn().await?;
     let req_id = ONE_SHOT_REQ_ID;
@@ -604,8 +739,26 @@ async fn add_project(path: &str) -> Result<()> {
         },
     )
     .await?;
-    await_ack(&mut conn, req_id).await?;
-    println!("added project {}", dir.display());
+    let created = await_created(&mut conn, req_id).await?;
+    if json {
+        let project = created.map(|entity| match entity {
+            EntityId::Project(id) => id.0,
+            EntityId::Agent(id) => id.0,
+            EntityId::Terminal(id) => id.0,
+            EntityId::Worktree(id) => id.0,
+            EntityId::Workspace(id) => id.0,
+        });
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": true,
+                "path": dir.display().to_string(),
+                "project": project,
+            })
+        );
+    } else {
+        println!("added project {}", dir.display());
+    }
     Ok(())
 }
 
@@ -623,7 +776,7 @@ pub enum WorkspaceOp {
 /// One-shot client for `berth workspace …`. Name→id resolution runs off a
 /// snapshot (Subscribe's first reply), so the daemon's RPC surface stays
 /// id-based for the apps.
-async fn run_workspace_op(op: WorkspaceOp) -> Result<()> {
+async fn run_workspace_op(op: WorkspaceOp, json: bool) -> Result<()> {
     use berth_core::{Workspace, WorkspaceId};
     let mut conn = connect_or_spawn().await?;
     write_frame(&mut conn.stream, &ClientRequest::Subscribe).await?;
@@ -653,16 +806,43 @@ async fn run_workspace_op(op: WorkspaceOp) -> Result<()> {
             })
     };
     let req_id = ONE_SHOT_REQ_ID;
-    let (request, done): (ClientRequest, String) = match op {
+    let (request, done, payload): (ClientRequest, String, serde_json::Value) = match op {
         WorkspaceOp::List => {
-            for w in &workspaces {
-                let marker = if w.id == active { "*" } else { " " };
-                let count = projects.iter().filter(|p| p.workspace_id == w.id).count();
+            if json {
+                let rows: Vec<serde_json::Value> = workspaces
+                    .iter()
+                    .map(|w| {
+                        let count = projects.iter().filter(|p| p.workspace_id == w.id).count();
+                        serde_json::json!({
+                            "id": w.id.0,
+                            "name": w.name,
+                            "default": w.id == active,
+                            "projects": count,
+                        })
+                    })
+                    .collect();
+                let active_name = workspaces
+                    .iter()
+                    .find(|w| w.id == active)
+                    .map(|w| w.name.as_str());
                 println!(
-                    "{marker} {}  ({count} project{})",
-                    w.name,
-                    if count == 1 { "" } else { "s" }
+                    "{}",
+                    serde_json::json!({
+                        "ok": true,
+                        "active": active_name,
+                        "workspaces": rows,
+                    })
                 );
+            } else {
+                for w in &workspaces {
+                    let marker = if w.id == active { "*" } else { " " };
+                    let count = projects.iter().filter(|p| p.workspace_id == w.id).count();
+                    println!(
+                        "{marker} {}  ({count} project{})",
+                        w.name,
+                        if count == 1 { "" } else { "s" }
+                    );
+                }
             }
             return Ok(());
         }
@@ -672,15 +852,15 @@ async fn run_workspace_op(op: WorkspaceOp) -> Result<()> {
                 name: name.clone(),
             },
             format!("workspace '{name}' added — open it with `berth workspace open {name}`"),
+            serde_json::json!({ "ok": true, "op": "add", "workspace": name }),
         ),
         WorkspaceOp::Open { name } => (
             ClientRequest::OpenWorkspace {
                 req_id,
                 id: resolve(&name)?,
             },
-            // Running clients keep the workspace their user put them on;
-            // this sets the remembered default (see BERTH WORKSPACE).
             format!("workspace '{name}' is now the default for new connections"),
+            serde_json::json!({ "ok": true, "op": "open", "workspace": name }),
         ),
         WorkspaceOp::Delete { name } => (
             ClientRequest::RemoveWorkspace {
@@ -688,6 +868,7 @@ async fn run_workspace_op(op: WorkspaceOp) -> Result<()> {
                 id: resolve(&name)?,
             },
             format!("workspace '{name}' deleted"),
+            serde_json::json!({ "ok": true, "op": "delete", "workspace": name }),
         ),
         WorkspaceOp::Rename { name, new_name } => (
             ClientRequest::RenameWorkspace {
@@ -696,11 +877,16 @@ async fn run_workspace_op(op: WorkspaceOp) -> Result<()> {
                 name: new_name.clone(),
             },
             format!("workspace '{name}' renamed to '{new_name}'"),
+            serde_json::json!({ "ok": true, "op": "rename", "workspace": name, "new_name": new_name }),
         ),
     };
     write_frame(&mut conn.stream, &request).await?;
     await_ack(&mut conn, req_id).await?;
-    println!("{done}");
+    if json {
+        println!("{payload}");
+    } else {
+        println!("{done}");
+    }
     Ok(())
 }
 
@@ -851,23 +1037,28 @@ pub fn run_shutdown_if_idle() -> Result<IdleShutdown> {
 
 /// `berth rename` (see `rename_current_agent`). `mode` is the CLI's
 /// `--force`, decided where the flag is parsed.
-pub fn run_rename(title: String, mode: RenameMode) -> Result<()> {
-    runtime()?.block_on(rename_current_agent(&title, mode))
+pub fn run_rename(title: String, mode: RenameMode, json: bool) -> Result<()> {
+    runtime()?.block_on(rename_current_agent(&title, mode, json))
 }
 
 /// `berth worktree [name] [--base <ref>]` (see
 /// `enter_worktree_for_current_agent`).
-pub fn run_worktree(name: String, base: Option<String>) -> Result<()> {
-    runtime()?.block_on(enter_worktree_for_current_agent(&name, base))
+pub fn run_worktree(name: String, base: Option<String>, json: bool) -> Result<()> {
+    runtime()?.block_on(enter_worktree_for_current_agent(&name, base, json))
 }
 
 /// `berth enter <dir>` (see `enter_project_for_current_agent`).
-pub fn run_enter(path: String) -> Result<()> {
-    runtime()?.block_on(enter_project_for_current_agent(&path))
+pub fn run_enter(path: String, json: bool) -> Result<()> {
+    runtime()?.block_on(enter_project_for_current_agent(&path, json))
 }
 
-pub fn run_end_session() -> Result<()> {
-    runtime()?.block_on(end_current_session())
+pub fn run_end(session: Option<String>, json: bool) -> Result<()> {
+    runtime()?.block_on(async move {
+        match session {
+            Some(query) => end_named_session(&query, json).await,
+            None => end_current_session(json).await,
+        }
+    })
 }
 
 /// `berth spawn "<task>" [--kind <kind>]` (see
@@ -877,34 +1068,45 @@ pub fn run_spawn(
     kind: Option<AgentKind>,
     worktree: Option<String>,
     base: Option<String>,
+    json: bool,
 ) -> Result<()> {
-    runtime()?.block_on(spawn_sibling_for_current_agent(&task, kind, worktree, base))
+    runtime()?.block_on(spawn_sibling_for_current_agent(
+        &task, kind, worktree, base, json,
+    ))
 }
 
 /// `berth add <dir>` and bare `berth <dir>` (see `add_project`).
-pub fn run_add_project(path: String) -> Result<()> {
-    runtime()?.block_on(add_project(&path))
+pub fn run_add_project(path: String, json: bool) -> Result<()> {
+    runtime()?.block_on(add_project(&path, json))
 }
 
 /// `berth workspace <add|open|list|delete|rename>` (see `run_workspace_op`).
-pub fn run_workspace(op: WorkspaceOp) -> Result<()> {
-    runtime()?.block_on(run_workspace_op(op))
+pub fn run_workspace(op: WorkspaceOp, json: bool) -> Result<()> {
+    runtime()?.block_on(run_workspace_op(op, json))
 }
 
-pub fn run_socket() -> Result<()> {
+pub fn run_socket(json: bool) -> Result<()> {
     runtime()?.block_on(async {
         if let Err(error) = connect_or_spawn().await {
             try_connect().await.map_err(|_| error)?;
         }
-        println!("{}", transport::endpoint_description());
+        let socket = transport::endpoint_description();
+        if json {
+            println!("{}", serde_json::json!({ "ok": true, "socket": socket }));
+        } else {
+            println!("{socket}");
+        }
         Ok(())
     })
 }
 
 /// `berth kill`.
-pub fn run_kill() -> Result<()> {
+pub fn run_kill(json: bool) -> Result<()> {
     runtime()?.block_on(async {
-        if kill_daemon().await? {
+        let stopped = kill_daemon().await?;
+        if json {
+            println!("{}", serde_json::json!({ "ok": true, "stopped": stopped }));
+        } else if stopped {
             println!("berth daemon shut down");
         } else {
             println!("no berth daemon running");
@@ -959,6 +1161,10 @@ mod tests {
             .to_string();
         assert!(err.contains("`berth worktree`"), "{err}");
         assert_eq!(agent_id_from(Some("a1".into()), "rename").unwrap(), "a1");
+        for blank in ["", "   "] {
+            let err = run_end(Some(blank.into()), false).unwrap_err().to_string();
+            assert!(err.contains("empty"), "{err}");
+        }
     }
 
     // The whole point of the message: `berth kill` is the fix for exactly
@@ -969,14 +1175,14 @@ mod tests {
         let daemon_ahead = version_skew_message(PROTOCOL_VERSION + 2);
         assert!(daemon_ahead.contains("This client is the older build"));
         assert!(
-            !daemon_ahead.contains("run `berth kill` and relaunch"),
+            !daemon_ahead.contains("run `berth daemon stop` and relaunch"),
             "must not send the user to kill a daemon that is not the stale side: {daemon_ahead}"
         );
         assert!(daemon_ahead.contains("make install"));
 
         let daemon_behind = version_skew_message(PROTOCOL_VERSION - 1);
         assert!(daemon_behind.contains("The daemon is the older build"));
-        assert!(daemon_behind.contains("run `berth kill` and relaunch"));
+        assert!(daemon_behind.contains("run `berth daemon stop` and relaunch"));
     }
 
     #[tokio::test]

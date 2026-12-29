@@ -91,8 +91,20 @@ fn runner(options: &Options) -> Runner {
     }
 }
 
-pub fn run_check(files: &Files) -> Result<()> {
+pub fn run_check(files: &Files, json: bool) -> Result<()> {
     let (source, rules) = compiled(files, &Runner::new("project"))?;
+    if json {
+        println!(
+            "{}",
+            json!({
+                "ok": true,
+                "file": files.blueprint.display().to_string(),
+                "name": source.blueprint.name,
+                "rules": rules.len(),
+            })
+        );
+        return Ok(());
+    }
     println!(
         "{}: blueprint `{}` is valid and compiles to {} rules",
         files.blueprint.display(),
@@ -102,14 +114,21 @@ pub fn run_check(files: &Files) -> Result<()> {
     Ok(())
 }
 
-pub fn run_compile(files: &Files, options: &Options) -> Result<()> {
+pub fn run_compile(files: &Files, options: &Options, json: bool) -> Result<()> {
     let (_, rules) = compiled(files, &runner(options))?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({ "ok": true, "rules": rules }))?
+        );
+        return Ok(());
+    }
     let documents: Vec<String> = rules.iter().map(to_yaml).collect();
     print!("{}", documents.join("---\n"));
     Ok(())
 }
 
-pub fn run_apply(files: &Files, options: &Options) -> Result<()> {
+pub fn run_apply(files: &Files, options: &Options, json: bool) -> Result<()> {
     let (source, rules) = compiled(files, &runner(options))?;
     if rules.is_empty() {
         bail!("the blueprint compiles to no rules");
@@ -122,8 +141,23 @@ pub fn run_apply(files: &Files, options: &Options) -> Result<()> {
     }) {
         bail!("this blueprint has project bindings, use blueprint install");
     }
-    for rule in &rules {
-        crate::rules::publish(rule)?;
+    if json {
+        let mut results = Vec::with_capacity(rules.len());
+        for rule in &rules {
+            results.push(crate::rules::publish_json(rule)?);
+        }
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "ok": true,
+                "name": source.blueprint.name,
+                "rules": results,
+            }))?
+        );
+    } else {
+        for rule in &rules {
+            crate::rules::publish(rule)?;
+        }
     }
     Ok(())
 }
@@ -149,7 +183,7 @@ fn unique_rules(rules: Vec<Rule>) -> Result<Vec<Rule>> {
     Ok(by_name.into_values().collect())
 }
 
-pub fn install(file: &Path, bindings: &Path, dry_run: bool) -> Result<()> {
+pub fn install(file: &Path, bindings: &Path, dry_run: bool, json: bool) -> Result<()> {
     let base = read_text(file)?;
     let installation: blueprint::Installation = serde_json::from_str(&read_text(bindings)?)?;
     let mut trackers = BTreeSet::new();
@@ -201,10 +235,19 @@ pub fn install(file: &Path, bindings: &Path, dry_run: bool) -> Result<()> {
     }
     rules.sort_by_key(entry);
     if dry_run {
-        print!(
-            "{}",
-            rules.iter().map(to_yaml).collect::<Vec<_>>().join("---\n")
-        );
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(
+                    &json!({ "ok": true, "dry_run": true, "rules": rules })
+                )?
+            );
+        } else {
+            print!(
+                "{}",
+                rules.iter().map(to_yaml).collect::<Vec<_>>().join("---\n")
+            );
+        }
         return Ok(());
     }
     let entry_names: BTreeSet<_> = rules
@@ -249,16 +292,33 @@ pub fn install(file: &Path, bindings: &Path, dry_run: bool) -> Result<()> {
             std::fs::write(&tmp, serde_json::to_vec_pretty(&snapshot)?)?;
             std::fs::rename(tmp, &path)?;
         }
-        println!("blueprint snapshot {}", path.display());
+        if !json {
+            println!("blueprint snapshot {}", path.display());
+        }
     }
+    let mut results = Vec::new();
     for is_entry in [false, true] {
         let mut pending = false;
         for rule in rules.iter().filter(|rule| entry(rule) == is_entry) {
-            pending |= !crate::rules::publish_version(rule)?;
+            if json {
+                let published = crate::rules::publish_json(rule)?;
+                pending |= published["approval"].is_object();
+                results.push(published);
+            } else {
+                pending |= !crate::rules::publish_version(rule)?;
+            }
         }
         if pending {
             bail!("approve pending rules and repeat installation");
         }
+    }
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(
+                &json!({ "ok": true, "dry_run": false, "rules": results })
+            )?
+        );
     }
     Ok(())
 }

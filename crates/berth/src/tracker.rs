@@ -24,15 +24,15 @@ pub enum TaskLinkArg {
 
 #[derive(Subcommand)]
 pub enum TrackerCommand {
-    #[command(about = "Search the issues of the bound tracker project, or of --project")]
+    #[command(about = "search bound tracker issues")]
     Search {
         query: String,
         #[arg(long, value_name = "OWNER/REPO")]
         project: Option<String>,
     },
-    #[command(about = "One issue with its comments, by key: #12 or owner/repo#12")]
+    #[command(about = "get issue and comments")]
     Get { key: String },
-    #[command(about = "Make an issue; with --parent it is linked as that issue's child")]
+    #[command(about = "create issue")]
     Create {
         title: String,
         #[arg(long, default_value = "")]
@@ -44,9 +44,9 @@ pub enum TrackerCommand {
         #[arg(long = "label", value_name = "LABEL")]
         labels: Vec<String>,
     },
-    #[command(about = "Comment on an issue (needs mirror comments in the binding)")]
+    #[command(about = "comment on issue (needs mirror comments)")]
     Comment { key: String, body: String },
-    #[command(about = "Add or remove labels (needs mirror labels in the binding)")]
+    #[command(about = "add/remove labels (needs mirror labels)")]
     Label {
         key: String,
         #[arg(long = "add", value_name = "LABEL")]
@@ -54,24 +54,16 @@ pub enum TrackerCommand {
         #[arg(long = "remove", value_name = "LABEL")]
         remove: Vec<String>,
     },
-    #[command(
-        about = "Link two issues with the tracker's own link: parent (to is the child) or blocked-by"
-    )]
+    #[command(about = "link two issues (parent|blocked-by)")]
     Link {
         key: String,
         to: String,
         #[arg(long, value_enum)]
         kind: LinkArg,
     },
-    #[command(
-        about = "Bind the Workspace (or one Project in it) to its tracker, forges, task link rule, mirror rights and allowlist"
-    )]
+    #[command(about = "bind workspace or project tracker")]
     Bind {
-        #[arg(
-            long,
-            value_name = "PROJECT",
-            help = "Bind one Project inside the Workspace instead of the Workspace default"
-        )]
+        #[arg(long, value_name = "PROJECT", help = "bind single project")]
         project: Option<String>,
         #[arg(
             long,
@@ -92,26 +84,18 @@ pub enum TrackerCommand {
         #[arg(
             long,
             value_name = "LABEL",
-            help = "The label that hands an issue over (default: factory-inbox)"
+            help = "intake label (default: factory-inbox)"
         )]
         label: Option<String>,
     },
-    #[command(about = "Remove the Workspace's default tracker binding (or one Project's binding)")]
+    #[command(about = "remove tracker binding")]
     Unbind {
-        #[arg(
-            long,
-            value_name = "PROJECT",
-            help = "Remove one Project's binding inside the Workspace instead of the Workspace default"
-        )]
+        #[arg(long, value_name = "PROJECT", help = "unbind single project")]
         project: Option<String>,
     },
-    #[command(about = "Show the Workspace's tracker binding (and any per-Project bindings)")]
+    #[command(about = "show tracker binding")]
     Binding {
-        #[arg(
-            long,
-            value_name = "PROJECT",
-            help = "Show one Project's binding inside the Workspace"
-        )]
+        #[arg(long, value_name = "PROJECT", help = "show single project binding")]
         project: Option<String>,
     },
 }

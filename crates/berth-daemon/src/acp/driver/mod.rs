@@ -39,6 +39,10 @@ pub trait Driver: Sync {
         false
     }
 
+    fn has_native_guidance(&self) -> bool {
+        false
+    }
+
     fn requires_exact_resume(&self, _provider: &AcpProvider) -> bool {
         false
     }
